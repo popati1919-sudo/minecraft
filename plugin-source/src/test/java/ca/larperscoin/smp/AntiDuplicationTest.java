@@ -98,7 +98,28 @@ public final class AntiDuplicationTest {
         check(!MarketPolicy.validIdleRate(-1)&&!MarketPolicy.validIdleRate(101)&&!MarketPolicy.validIdleRate(Double.NaN),"reject invalid rates");
         check(!MarketPolicy.validIdleRate(0.00001)&&MarketPolicy.validIdleRate(0.0001),"four decimal rate");
     }
+    private static void clanSkillTests(){
+        var ranks=new java.util.EnumMap<ClanSkills.Skill,Integer>(ClanSkills.Skill.class);
+        check(ClanSkills.Skill.values().length==12,"exactly twelve skills");
+        check(ClanSkills.Skill.find("duelliste")==null&&ClanSkills.Skill.find("rivalite")==null,"excluded skills");
+        check(ClanSkills.available(1,0,ranks)==0,"new clan no points");
+        check(ClanSkills.available(4,2,ranks)==5,"level and weekly points");
+        for(int i=0;i<5;i++){
+            check(ClanSkills.canUpgrade(i,ClanSkills.available(4,2,ranks)),"one point per rank");
+            ranks.put(ClanSkills.Skill.MERCHANT,i+1);
+        }
+        check(ClanSkills.available(4,2,ranks)==0,"no double spend");
+        check(!ClanSkills.canUpgrade(5,100)&&!ClanSkills.canUpgrade(0,0),"rank cap and funds");
+        check(ClanSkills.tax(5,5)==2.5&&ClanSkills.tax(1,5)==0,"shop tax floor");
+        check(ClanSkills.capacityLevel(1,5)==6&&ClanSkills.capacityLevel(7,5)==7,"paid storage preserved and capped");
+        check(ClanSkills.members(5)==125&&ClanSkills.alliances(5)==15,"capacity benefits");
+        check(ClanSkills.bankLimit(5)==6000000,"bank benefit");
+        check(ClanSkills.xpTenths(1,5)==15&&ClanSkills.xpTenths(10,5)==150,"fractional XP");
+        check(ClanSkills.questOptions(0)==1&&ClanSkills.questOptions(5)==6,"weekly choice benefit");
+        check(!ClanSkills.newWeek("2026-W48","2026-W48")&&!ClanSkills.newWeek("2026-W49","2026-W48")&&ClanSkills.newWeek("2026-W48","2026-W49"),"once per week even clock rollback");
+    }
     public static void main(String[] args)throws Exception{
+        clanSkillTests();
         idleMarketTests();
         marketAndQueueTests();
         receiptTests();recipeTests();itemTests();loadBudgetTests();
