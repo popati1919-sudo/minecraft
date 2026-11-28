@@ -618,6 +618,20 @@ jobs:
       - name: Ajouter le lanceur HTTPS du dashboard
         run: cp DEMARRER-DASHBOARD-HTTPS.bat DEMARRER-DASHBOARD-HTTPS.ps1 package/LarrySMP-Network/SMP/
 
+      - name: Ajouter profil 16 Go et vérifier le package
+        shell: bash
+        run: |
+          cp OPTIMISER-16GO.ps1 package/LarrySMP-Network/
+          mkdir -p package/LarrySMP-Network/docs
+          cp docs/PERFORMANCE-100-JOUEURS.md package/LarrySMP-Network/docs/
+          grep -Fx -- '-Xmx9G' package/LarrySMP-Network/SMP/larry-heap.args
+          grep -Fx -- '-Xmx1G' package/LarrySMP-Network/Lobby/larry-heap.args
+          grep -Fx 'max-players=100' package/LarrySMP-Network/SMP/server.properties
+          grep -Fx 'simulation-distance=3' package/LarrySMP-Network/SMP/server.properties
+          grep -Fx 'view-distance=5' package/LarrySMP-Network/SMP/server.properties
+          grep -Fx 'online-mode = false' package/LarrySMP-Network/Velocity/velocity.toml
+          grep -Fx 'server-ip=127.0.0.1' package/LarrySMP-Network/SMP/server.properties
+
       - name: Creer le ZIP reseau
         run: |
           cd package
