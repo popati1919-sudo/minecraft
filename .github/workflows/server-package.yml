@@ -405,6 +405,17 @@ jobs:
       - name: Ajouter le lanceur HTTPS du dashboard
         run: cp DEMARRER-DASHBOARD-HTTPS.bat DEMARRER-DASHBOARD-HTTPS.ps1 package/LarrySMP-Server-Ready/
 
+      - name: Ajouter profil 16 Go et vérifier le package
+        shell: bash
+        run: |
+          cp OPTIMISER-16GO.ps1 package/LarrySMP-Server-Ready/
+          mkdir -p package/LarrySMP-Server-Ready/docs
+          cp docs/PERFORMANCE-100-JOUEURS.md package/LarrySMP-Server-Ready/docs/
+          grep -Fx -- '-Xmx10G' package/LarrySMP-Server-Ready/larry-heap.args
+          grep -Fx 'max-players=100' package/LarrySMP-Server-Ready/server.properties
+          grep -Fx 'simulation-distance=3' package/LarrySMP-Server-Ready/server.properties
+          grep -Fx 'view-distance=5' package/LarrySMP-Server-Ready/server.properties
+
       - name: Creer le ZIP du serveur
         run: |
           cd package
