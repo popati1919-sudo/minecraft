@@ -67,7 +67,23 @@ public final class AntiDuplicationTest {
         check(!pairBudget.acquire(1,50_000_000L,players[1]),"trade participants have cooldown");
         check(pairBudget.acquire(5,250_000_000L,players[1]),"cooldown expires");
     }
+    private static void marketAndQueueTests(){
+        check(MarketPolicy.steps(0,511)==0,"no rapid repricing below threshold");
+        check(MarketPolicy.steps(511,512)==1,"threshold immediately reached");
+        check(MarketPolicy.steps(512,1536)==2,"additional blocks of 512 trigger");
+        check(MarketPolicy.fastPrice(1,1,1)==0.88,"12 percent immediate cut");
+        check(MarketPolicy.fastPrice(0.50,1,10)==0.40,"60 percent base floor");
+        check(MarketPolicy.fastPrice(0.01,0.01,10)==0.01,"minimum price unchanged");
+        check(Math.abs(MarketPolicy.net(0.0095,1)-0.01)<1e-9,"net minimum after tax");
+        check(!MarketPolicy.safeSale(0.0099),"unsafe arbitrage suspended");
+        check(MarketPolicy.canAdmit(99,false),"last ordinary seat");
+        check(!MarketPolicy.canAdmit(100,false),"ordinary queue at capacity");
+        check(!MarketPolicy.canAdmit(105,false),"ordinary queue after staff overflow");
+        check(MarketPolicy.canAdmit(100,true),"staff bypass at capacity");
+        check(MarketPolicy.canAdmit(105,true),"staff bypass above capacity");
+    }
     public static void main(String[] args)throws Exception{
+        marketAndQueueTests();
         receiptTests();recipeTests();itemTests();loadBudgetTests();
         check(AntiDuplication.units(0.1+0.2)==3000,"floating point rounding");
         check(AntiDuplication.units(AntiDuplication.add(1.0001,-0.0001))==10000,"exact 4 decimal debit");
