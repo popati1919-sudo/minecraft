@@ -56,7 +56,19 @@ final class LarpersAuth implements Listener {
     private final NamespacedKey lobbyCompassKey;
     private final File file;
     private YamlConfiguration accounts;
-    private boolean accountsReadable;
+    private volatile boolean accountsReadable;
+    private byte[] fingerprint;
+    private boolean everLoaded;
+    private Path initializedMarker(){return file.toPath().resolveSibling("auth.initialized");}
+    private byte[] fingerprint(byte[] bytes){try{return MessageDigest.getInstance("SHA-256").digest(bytes);}catch(GeneralSecurityException ex){throw new IllegalStateException(ex);}}
+    private byte[] readAuthBytes()throws IOException{
+        if(!file.exists()){
+            if(everLoaded||java.nio.file.Files.exists(initializedMarker())||java.nio.file.Files.exists(file.toPath().resolveSibling("auth.yml.bak")))throw new IOException("Base auth manquante; restaurer une sauvegarde");
+            return new byte[0];
+        }
+        if(file.length()>16L*1024*1024)throw new IOException("Base auth trop volumineuse");
+        return java.nio.file.Files.readAllBytes(file.toPath());
+    }
     private long lastRead=-1;
     private long lastSize=-1;
     private final Map<UUID,Long> attemptExpiry=new ConcurrentHashMap<>();
@@ -104,11 +116,11 @@ final class LarpersAuth implements Listener {
 
     private void reloadAccounts() {
         try {
-            long modified=file.exists()?file.lastModified():0, size=file.exists()?file.length():0;
-            if(accountsReadable && modified==lastRead && size==lastSize)return;
+            byte[] bytes=readAuthBytes(),digest=fingerprint(bytes);
+            if(accountsReadable&&java.util.Arrays.equals(fingerprint,digest))return;
             var next=new YamlConfiguration();
-            if(file.exists())next.load(file);
-            accounts=next;accountsReadable=true;lastRead=modified;lastSize=size;
+            if(file.exists()){next.loadFromString(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));everLoaded=true;java.nio.file.Files.writeString(initializedMarker(),"initialized\n",java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.WRITE);}
+            accounts=next;accountsReadable=true;fingerprint=digest;lastRead=file.lastModified();lastSize=file.length();
         }catch(Exception ex){
             if(accounts==null)accounts=new YamlConfiguration();
             if(accountsReadable||lastRead==-1)plugin.getLogger().severe("auth.yml illisible; aucune modification autorisée.");
@@ -122,7 +134,8 @@ final class LarpersAuth implements Listener {
         String path = accountPath(playerName);
         if (!accounts.contains(path + ".hash")) return false;
         accounts.set(path, null);
-        accounts.set("revoked." + playerName.toLowerCase(Locale.ROOT), System.currentTimeMillis());
+        long resetAt=System.currentTimeMillis();accounts.set("revoked." + playerName.toLowerCase(Locale.ROOT),resetAt);
+        accounts.set("reset-version."+playerName.toLowerCase(Locale.ROOT),resetAt);
         if(!save())return false;
         Player online = null;
         for (Player candidate : Bukkit.getOnlinePlayers()) {
@@ -151,15 +164,17 @@ final class LarpersAuth implements Listener {
         player.sendMessage(ChatColor.YELLOW + "Vérification de ton compte...");
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!player.isOnline() || authenticated.containsKey(player.getUniqueId())) return;
+            reloadAccounts();if(!accountsReadable){player.kickPlayer("Authentification indisponible.");return;}
+            boolean revokedNow=accounts.getLong("revoked."+player.getName().toLowerCase(Locale.ROOT),0L)>0L;
             // Le backend est privé derrière Velocity: le proxy valide les comptes Java
             // en mode online et Floodgate valide les comptes Bedrock.
-            if (!mustReRegister && isFloodgate(player)) {
+            if (!mustReRegister && !revokedNow && isFloodgate(player)) {
                 markAuthenticated(player);
                 player.sendMessage(ChatColor.GREEN + "Connexion automatique réussie.");
                 return;
             }
             String path = accountPath(player.getName());
-            if (!mustReRegister && plugin.getConfig().getBoolean("auth.remember-ip", false)
+            if (!mustReRegister && !revokedNow && plugin.getConfig().getBoolean("auth.remember-ip", false)
                     && accountsReadable && player.getAddress()!=null && player.getAddress().getAddress()!=null
                     && accounts.getLong(path+".ip-expires",0)>System.currentTimeMillis()
                     && accounts.contains(path + ".hash") && accounts.contains(path + ".ip-hash")
@@ -181,12 +196,13 @@ final class LarpersAuth implements Listener {
 
     private void enforceRevokedAccounts() {
         reloadAccounts();
+        if(!accountsReadable){authenticated.clear();for(Player p:Bukkit.getOnlinePlayers())p.kickPlayer("Base de connexion indisponible. Réessaie plus tard.");return;}
         long now=System.currentTimeMillis();
         lockedUntil.entrySet().removeIf(e->e.getValue()<=now);
         attemptExpiry.entrySet().removeIf(e->{if(e.getValue()>now)return false;attempts.remove(e.getKey());return true;});
         for (Player player : Bukkit.getOnlinePlayers()) {
             String revokedPath = "revoked." + player.getName().toLowerCase(Locale.ROOT);
-            long revokedAt = accounts.getLong(revokedPath, 0L);
+            long revokedAt = Math.max(accounts.getLong(revokedPath, 0L),accounts.getLong("reset-version."+player.getName().toLowerCase(Locale.ROOT),0L));
             long joinedAt = sessionJoinedAt.getOrDefault(player.getUniqueId(), Long.MAX_VALUE);
             if (revokedAt > 0L && joinedAt <= revokedAt) {
                 authenticated.remove(player.getUniqueId());
@@ -196,7 +212,7 @@ final class LarpersAuth implements Listener {
     }
 
     boolean isAuthenticated(Player player) {
-        return authenticated.getOrDefault(player.getUniqueId(), false);
+        return accountsReadable && authenticated.getOrDefault(player.getUniqueId(), false);
     }
 
     private final java.util.Set<UUID> hashing=ConcurrentHashMap.newKeySet();
@@ -207,7 +223,8 @@ final class LarpersAuth implements Listener {
         if(isAuthenticated(player)){player.sendMessage("Tu es déjà connecté.");return true;}
         if(args[0].length()<8||args[0].length()>64){player.sendMessage("Mot de passe : 8 à 64 caractères.");return true;}
         UUID id=player.getUniqueId();
-        if(lockedUntil.getOrDefault(id,0L)>System.currentTimeMillis()){player.sendMessage("Trop d'essais. Réessaie plus tard.");return true;}
+        reloadAccounts();
+        if(Math.max(lockedUntil.getOrDefault(id,0L),accounts.getLong("login-locks."+id,0L))>System.currentTimeMillis()){player.sendMessage("Trop d'essais. Réessaie plus tard.");return true;}
         reloadAccounts();
         if(!accountsReadable){player.sendMessage("Authentification indisponible.");return true;}
         String path=accountPath(player.getName());
@@ -244,14 +261,14 @@ final class LarpersAuth implements Listener {
                 if(!register&&!MessageDigest.isEqual(expected.getBytes(java.nio.charset.StandardCharsets.US_ASCII),actual.getBytes(java.nio.charset.StandardCharsets.US_ASCII))){
                     attemptExpiry.put(id,System.currentTimeMillis()+LOCK_MILLIS);
                     int count=attempts.merge(id,1,Integer::sum);
-                    if(count>=MAX_ATTEMPTS){lockedUntil.put(id,System.currentTimeMillis()+LOCK_MILLIS);attempts.remove(id);player.kickPlayer("Trop de mots de passe incorrects. Réessaie dans 15 minutes.");}
+                    if(count>=MAX_ATTEMPTS){long until=System.currentTimeMillis()+LOCK_MILLIS;lockedUntil.put(id,until);accounts.set("login-locks."+id,until);save();attempts.remove(id);player.kickPlayer("Trop de mots de passe incorrects. Réessaie dans 15 minutes.");}
                     else player.sendMessage("Mot de passe incorrect ("+count+"/"+MAX_ATTEMPTS+").");
                     return;
                 }
                 if(register){accounts.set(path+".salt",Base64.getEncoder().encodeToString(salt));accounts.set(path+".hash",actual);accounts.set(path+".iterations",iterations);}
                 accounts.set(path+".uuid",id.toString());accounts.set(path+".name",player.getName());
                 accounts.set("revoked."+player.getName().toLowerCase(Locale.ROOT),null);
-                rememberIp(player,path);
+                accounts.set("login-locks."+id,null);rememberIp(player,path);
                 if(!save()){player.sendMessage("Sauvegarde impossible. Réessaie.");return;}
                 attempts.remove(id);lockedUntil.remove(id);attemptExpiry.remove(id);
                 markAuthenticated(player);player.sendMessage(register?"Compte créé. Bienvenue sur Larry SMP !":"Connexion réussie. Bon jeu !");
@@ -261,6 +278,8 @@ final class LarpersAuth implements Listener {
     }
 
     private void markAuthenticated(Player player) {
+        if(!player.isOnline()||!accountsReadable)return;
+        if(plugin instanceof LarpersCoin core&&!core.recoverAuthenticated(player)){player.kickPlayer("Transaction en attente : contacte un administrateur.");return;}
         authenticated.put(player.getUniqueId(), true);
         joinLocations.remove(player.getUniqueId());
         attempts.remove(player.getUniqueId());
@@ -326,7 +345,7 @@ final class LarpersAuth implements Listener {
         var dir=handoffDirectory();java.nio.file.Files.createDirectories(dir);
         var target=dir.resolve(p.getUniqueId()+".ticket");var tmp=java.nio.file.Files.createTempFile(dir,"handoff-",".tmp");
         try{
-            java.nio.file.Files.writeString(tmp,(System.currentTimeMillis()+30000L)+"\n"+ipHash(p));
+            java.nio.file.Files.writeString(tmp,(System.currentTimeMillis()+30000L)+"\n"+ipHash(p)+"\n"+accounts.getLong("reset-version."+p.getName().toLowerCase(Locale.ROOT),0L));
             try{java.nio.file.Files.move(tmp,target,java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
             catch(java.nio.file.AtomicMoveNotSupportedException ex){java.nio.file.Files.move(tmp,target,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
         }finally{java.nio.file.Files.deleteIfExists(tmp);}
@@ -337,7 +356,7 @@ final class LarpersAuth implements Listener {
             try{java.nio.file.Files.move(source,claimed,java.nio.file.StandardCopyOption.ATOMIC_MOVE);}
             catch(java.nio.file.AtomicMoveNotSupportedException ex){java.nio.file.Files.move(source,claimed);}
             var lines=java.nio.file.Files.readAllLines(claimed);
-            return lines.size()==2&&Long.parseLong(lines.get(0))>=System.currentTimeMillis()&&MessageDigest.isEqual(lines.get(1).getBytes(java.nio.charset.StandardCharsets.US_ASCII),ipHash(p).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            return lines.size()==3&&Long.parseLong(lines.get(2))==accounts.getLong("reset-version."+p.getName().toLowerCase(Locale.ROOT),0L)&&Long.parseLong(lines.get(0))>=System.currentTimeMillis()&&MessageDigest.isEqual(lines.get(1).getBytes(java.nio.charset.StandardCharsets.US_ASCII),ipHash(p).getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         }catch(IOException|IllegalArgumentException ex){return false;}
         finally{try{java.nio.file.Files.deleteIfExists(claimed);}catch(IOException ignored){}}
     }
@@ -385,14 +404,16 @@ final class LarpersAuth implements Listener {
         java.nio.file.Path target=file.toPath().toAbsolutePath(),tmp=null;
         try {
             if(!accountsReadable) return false;
-            try(var channel=java.nio.channels.FileChannel.open(target.resolveSibling("auth.yml.lock"),java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.WRITE);var lock=channel.lock()){
-            if((file.exists()?file.lastModified():0)!=lastRead || (file.exists()?file.length():0)!=lastSize)throw new IOException("Fichier modifié par une autre instance");
+            try(var channel=java.nio.channels.FileChannel.open(target.resolveSibling("auth.yml.lock"),java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.WRITE);var lock=channel.tryLock()){
+            if(lock==null)throw new IOException("Base auth occupée");
+            if(!java.util.Arrays.equals(fingerprint,fingerprint(readAuthBytes())))throw new IOException("Fichier modifié par une autre instance");
             tmp=java.nio.file.Files.createTempFile(target.getParent(),"auth-",".tmp");
             accounts.save(tmp.toFile());
+            try(var out=java.nio.channels.FileChannel.open(tmp,java.nio.file.StandardOpenOption.WRITE)){out.force(true);}
             if(file.exists())java.nio.file.Files.copy(target,target.resolveSibling("auth.yml.bak"),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             try{java.nio.file.Files.move(tmp,target,java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
             catch(java.nio.file.AtomicMoveNotSupportedException ex){java.nio.file.Files.move(tmp,target,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
-            lastRead=file.lastModified();lastSize=file.length();return true;
+            everLoaded=true;fingerprint=fingerprint(java.nio.file.Files.readAllBytes(target));java.nio.file.Files.writeString(initializedMarker(),"initialized\n");lastRead=file.lastModified();lastSize=file.length();return true;
             }
         }catch(IOException ex){
             plugin.getLogger().severe("Impossible de sauvegarder auth.yml: "+ex.getMessage());
@@ -491,6 +512,7 @@ final class LarpersAuth implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent e) {
         if (e.getDamager() instanceof Player p && !exempt(p)) e.setCancelled(true);
+        if(e.getDamager() instanceof org.bukkit.entity.Projectile projectile&&projectile.getShooter() instanceof Player p&&!exempt(p))e.setCancelled(true);
         if (e.getEntity() instanceof Player p && !exempt(p)) e.setCancelled(true);
     }
 }
