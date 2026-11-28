@@ -55,6 +55,7 @@ final class LarpersAuth implements Listener {
     private final JavaPlugin plugin;
     private final NamespacedKey lobbyCompassKey;
     private final File file;
+    private final NetworkQueue queue;
     private YamlConfiguration accounts;
     private volatile boolean accountsReadable;
     private byte[] fingerprint;
@@ -110,6 +111,9 @@ final class LarpersAuth implements Listener {
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, "BungeeCord");
         plugin.getConfig().options().copyDefaults(true);
         plugin.saveConfig();
+        boolean lobby=plugin.getConfig().getBoolean("network.auth-only",false);
+        boolean network=lobby||plugin.getConfig().getBoolean("auth.proxy-authenticated",false);
+        queue=network?new NetworkQueue(plugin,file.toPath().toAbsolutePath().normalize().getParent().resolve("queue"),lobby,this::isAuthenticated,this::transferToSmp):null;
         Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getScheduler().runTaskTimer(plugin, this::enforceRevokedAccounts, 20L, 20L);
     }
@@ -287,19 +291,7 @@ final class LarpersAuth implements Listener {
             Bukkit.getScheduler().runTask(plugin, () -> giveLobbyCompass(player));
         }
         if (plugin.getConfig().getBoolean("auth.connect-to-smp", false) && !plugin.getConfig().getBoolean("lobby-return-compass.enabled",false)) {
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                if (!player.isOnline()) return;
-                try {
-                    if(plugin.getConfig().getBoolean("network.auth-only",false))issueHandoff(player);
-                    java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-                    java.io.DataOutputStream out = new java.io.DataOutputStream(bytes);
-                    out.writeUTF("Connect");
-                    out.writeUTF("smp");
-                    player.sendPluginMessage(plugin, "BungeeCord", bytes.toByteArray());
-                } catch (IOException ex) {
-                    plugin.getLogger().warning("Impossible de transférer " + player.getName() + " vers le SMP: " + ex.getMessage());
-                }
-            });
+            Bukkit.getScheduler().runTask(plugin,()->{if(player.isOnline()&&isAuthenticated(player)){if(queue!=null)queue.enqueue(player);else transferToSmp(player);}});
         }
     }
 
@@ -323,8 +315,14 @@ final class LarpersAuth implements Listener {
         return item.getItemMeta().getPersistentDataContainer().has(lobbyCompassKey, PersistentDataType.BYTE);
     }
 
+    private void transferToSmp(Player player){sendToServer(player,"smp");}
     private void returnToLobby(Player player) {
         String target = plugin.getConfig().getString("lobby-return-compass.server", "lobby");
+        if(queue!=null&&plugin.getConfig().getBoolean("network.auth-only",false)&&"smp".equalsIgnoreCase(target)){queue.enqueue(player);return;}
+        sendToServer(player,target);
+    }
+    private void sendToServer(Player player,String target){
+        if(!player.isOnline()||!isAuthenticated(player))return;
         try {
             if(plugin.getConfig().getBoolean("network.auth-only",false)&&"smp".equalsIgnoreCase(target))issueHandoff(player);
             java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
