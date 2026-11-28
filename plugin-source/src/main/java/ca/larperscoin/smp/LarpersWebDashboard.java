@@ -87,6 +87,9 @@ final class LarpersWebDashboard {
         if (plugin.getConfig().getBoolean("network.auth-only", false)
                 || !plugin.getConfig().getBoolean("web-admin.enabled", true)) return;
         try {
+            // JDK HTTP server bounds slow requests and response writes (seconds).
+            System.setProperty("sun.net.httpserver.maxReqTime","10");
+            System.setProperty("sun.net.httpserver.maxRspTime","20");
             File file = new File(plugin.getDataFolder(), "web-admin.yml");
             YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
             token = cfg.getString("token", "");
@@ -123,6 +126,7 @@ final class LarpersWebDashboard {
                     // Grim peut émettre une ligne par tick/flag. Les événements sont déjà
                     // conservés dans grimAlerts; ne pas les recopier dans la console temps réel.
                     if (message.contains("[GRIM]")) return;
+                    if(message.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(/login|/register|password|mot de passe|webhook|authorization|token|jeton|secret).*"))return;
                     String line = java.time.LocalTime.now().withNano(0) + " [" + record.getLevel().getName()
                             + "] " + message;
                     consoleLines.addLast(line);
@@ -188,12 +192,15 @@ final class LarpersWebDashboard {
             }
             if (path.equals("/api/alerts/clear") && exchange.getRequestMethod().equals("POST")) {
                 try {
-                    Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+                    long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(15);
+                    var future=Bukkit.getScheduler().callSyncMethod(plugin, () -> {
+                        if(System.nanoTime()>=deadline)return false;
                         grimAlerts.clear();
                         consoleLines.removeIf(line -> line.contains("[GRIM]") || line.contains("[AntiCheat]"));
                         if (core.getAntiCheat() != null) core.getAntiCheat().clearDashboardReports();
                         return true;
-                    }).get(15, TimeUnit.SECONDS);
+                    });
+                    try{if(!future.get(15,TimeUnit.SECONDS))throw new java.util.concurrent.TimeoutException();}catch(Exception ex){future.cancel(false);throw ex;}
                     send(exchange, 200, "application/json; charset=utf-8", "{\"ok\":true,\"message\":\"Signalements effacés. Les détections continuent normalement.\"}");
                 } catch (Exception ex) {
                     plugin.getLogger().warning("Effacement des signalements impossible: " + ex.getMessage());
@@ -249,9 +256,11 @@ final class LarpersWebDashboard {
                     String[] pair = part.split("=", 2);
                     if (pair.length == 2 && pair[0].equals("q")) prefix = URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
                 }
+                if(prefix.length()>256){send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Suggestion trop longue\"}");return;}
                 final String completionInput = prefix.startsWith("/") ? prefix.substring(1) : prefix;
                 java.util.concurrent.CompletableFuture<List<String>> result = new java.util.concurrent.CompletableFuture<>();
-                Bukkit.getScheduler().runTask(plugin, () -> {
+                var task=Bukkit.getScheduler().runTask(plugin, () -> {
+                    if(result.isCancelled())return;
                     try {
                         // Utilise la CommandMap Bukkit/Paper: elle connait les commandes vanilla
                         // ET celles des plugins, y compris les suggestions d'arguments.
@@ -288,7 +297,7 @@ final class LarpersWebDashboard {
                         json.append("\"").append(json(item)).append("\"");
                     }
                     send(exchange, 200, "application/json; charset=utf-8", json.append("]}").toString());
-                } catch (Exception ex) { send(exchange, 503, "application/json; charset=utf-8", "{\"error\":\"Suggestions indisponibles\"}"); }
+                } catch (Exception ex) { result.cancel(false);task.cancel();send(exchange, 503, "application/json; charset=utf-8", "{\"error\":\"Suggestions indisponibles\"}"); }
                 return;
             }
             if (path.equals("/api/player") && exchange.getRequestMethod().equals("GET")) {
@@ -552,10 +561,10 @@ final class LarpersWebDashboard {
 <div class="card"><h2>Alertes anti-triche Larry</h2><small>Les alertes ne déclenchent jamais de kick ni de ban automatique. Vérifie les preuves avant toute sanction manuelle.</small><ul id="alerts"></ul></div>
 <div class="card"><h2>Joueurs signalés</h2><ul id="violations"></ul></div></section></main>
 <script>
-let key=localStorage.getItem('larry-admin-token')||localStorage.getItem('lpc-admin-token')||'';
+localStorage.removeItem('larry-admin-token');localStorage.removeItem('lpc-admin-token');let key='';
 const $=id=>document.getElementById(id);
 async function api(path,opts={}){return fetch(path,{...opts,headers:{'X-Larry-Token':key,'Content-Type':'application/json',...(opts.headers||{})}})}
-async function connect(){key=$('token').value.trim();try{let r=await api('/api/status');if(!r.ok)throw Error('Jeton invalide ou accès refusé');localStorage.setItem('larry-admin-token',key);$('login').classList.add('hidden');$('app').classList.remove('hidden');refresh()}catch(e){$('loginError').textContent=e.message}}
+async function connect(){key=$('token').value.trim();try{let r=await api('/api/status');if(!r.ok)throw Error('Jeton invalide ou accès refusé');$('token').value='';$('login').classList.add('hidden');$('app').classList.remove('hidden');refresh()}catch(e){$('loginError').textContent=e.message}}
 async function refresh(){try{let r=await api('/api/status');if(!r.ok)throw Error();let d=await r.json();$('count').textContent=d.onlineCount;const mb=n=>(n/1024/1024).toFixed(0)+' Mo';const ramPct=d.ramMax>0?Math.min(100,Math.round(d.ramUsed/d.ramMax*100)):0;$('ramUsed').textContent=mb(d.ramUsed);$('ramDetails').textContent='Allouée : '+mb(d.ramAllocated)+' · Maximum : '+mb(d.ramMax)+' · '+ramPct+' % du maximum';$('ramBar').style.width=ramPct+'%';const m=d.market||{};$('marketStats').innerHTML=[['Objets au catalogue',m.catalogueSize||0],['Objets vendus',m.salesTotal||0],['Transactions',m.salesCount||0],['Prochaine mise à jour',m.nextRefresh?new Date(m.nextRefresh).toLocaleString('fr-CA'):'Au démarrage']].map(x=>'<div class="stat"><small>'+x[0]+'</small><strong>'+esc(x[1])+'</strong></div>').join('');$('marketHistory').innerHTML=(m.history||[]).slice(0,20).map(x=>'<li><b>'+esc(x.player)+'</b> — '+esc(x.type||'VENTE')+' '+esc(x.amount)+' × '+esc(x.item)+' — '+esc(x.total)+' Larry <small>('+new Date(x.time).toLocaleString('fr-CA')+')</small></li>').join('')||'<li>Aucune transaction enregistrée</li>';$('marketPrices').innerHTML=(m.priceHistory||[]).map(x=>'<li><b>'+esc(x.item)+'</b> : '+x.values.map(v=>esc(v)).join(' → ')+' Larry/u</li>').join('')||'<li>Les premières valeurs apparaîtront après le prochain recalcul de six heures</li>';$('alertsCount').textContent=d.alerts.length+(d.grimAlerts||[]).reduce((n,a)=>n+a.count,0);
 $('grimAlerts').innerHTML=(d.grimAlerts||[]).sort((a,b)=>b.count-a.count).map(a=>'<li><b>'+esc(a.player)+'</b> — <b>x'+a.count+'</b><br><small>Dernière alerte : '+esc(a.latest)+'</small><details><summary>Voir les 5 dernières</summary>'+a.details.map(x=>'<div>'+esc(x)+'</div>').join('')+'</details></li>').join('')||'<li>Aucune alerte Grim reçue dans le journal pour le moment</li>';$('players').innerHTML=d.online.map(p=>'<li><button data-player=\"'+esc(p.name)+'\" class=\"playerPick\">'+esc(p.name)+'</button> — ping '+p.ping+' ms</li>').join('')||'<li>Aucun joueur connecté</li>';$('alerts').innerHTML=d.alerts.map(x=>'<li>'+esc(x)+'</li>').join('')||'<li>Aucune alerte récente</li>';$('violations').innerHTML=d.violations.sort((a,b)=>b.count-a.count).map(x=>'<li>'+esc(x.name)+' — '+x.count+' signalement(s)</li>').join('')||'<li>Aucun joueur signalé</li>';$('consoleOutput').textContent=(d.console||[]).join('\\n')||'Aucune ligne reçue';$('consoleOutput').scrollTop=$('consoleOutput').scrollHeight}catch(e){$('app').classList.add('hidden');$('login').classList.remove('hidden');$('loginError').textContent='Session expirée. Reconnecte-toi.'}}
 function applyConsoleSuggestion(suggestion){
@@ -591,7 +600,7 @@ async function clearReports(){if(!confirm('Effacer les signalements et remettre 
 $('clearReports')?.addEventListener('click',clearReports);
 $('consoleCommand')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();sendCommand()}});
 async function resetPass(){let name=$('playerName').value.trim();if(!/^[A-Za-z0-9_]{3,16}$/.test(name)){$('resetResult').textContent='Pseudo invalide.';return}if(!confirm('Réinitialiser le compte de '+name+' ?'))return;let r=await api('/api/reset-password',{method:'POST',body:JSON.stringify({player:name})});let d=await r.json();$('resetResult').textContent=d.message||d.error;refresh()}
-if(key){$('token').value=key;connect()}setInterval(()=>{if(!$('app').classList.contains('hidden'))refresh()},2000);
+if(key){$('token').value=key;connect()}setInterval(()=>{if(!$('app').classList.contains('hidden'))refresh()},5000);
 </script></body></html>
 """;
 }
