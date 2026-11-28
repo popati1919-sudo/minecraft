@@ -321,7 +321,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         book.setItemMeta(meta);p.openBook(book);
     }
     private boolean clanMenuValid(Player p,LarryMenuHolder holder,String clan){
-        return core.isEconomyPlayer(p)&&clan!=null&&clan.equals(clanOf(p.getUniqueId()))&&Objects.equals(holder.clanIdentity,clanBankId(clan));
+        return core.isEconomyPlayer(p)&&clan!=null&&clan.equals(clanOf(p.getUniqueId()))&&ClanSkills.sameClan(holder.clanIdentity,clanBankId(clan));
     }
     private double chestUpgradePrice(String clan){return 250.0*Math.pow(2,paidChestLevel(clan)-1);}
     private boolean chestBusy(String clan){
@@ -345,7 +345,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private void confirmChestUpgrade(Player p,String clan,LarryMenuHolder holder){
         if(!clanMenuValid(p,holder,clan)||holder.consumed)return;
         holder.consumed=true;
-        if(chestBusy(clan)||paidChestLevel(clan)!=holder.expectedPaid||chestLevel(clan)!=holder.expectedCapacity||chestLevel(clan)>=7||Double.compare(chestUpgradePrice(clan),holder.quotes[0])!=0){
+        if(!ClanSkills.chestQuoteValid(holder.expectedPaid,holder.expectedCapacity,holder.quotes[0],paidChestLevel(clan),chestLevel(clan),chestUpgradePrice(clan),chestBusy(clan))){
             msg(p,"Le coffre a changé. Vérifie le nouveau prix.");openClanMenu(p);return;
         }
         if(!core.upgradeChest(clanBankId(clan),p.getUniqueId(),holder.expectedPaid,holder.quotes[0]))msg(p,"Paiement annulé : fonds ou sauvegarde insuffisants.");
@@ -1036,12 +1036,12 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
         if(args.length!=3||!args[1].equalsIgnoreCase("upgrade")){msg(p,"/clan skills | /clan skills upgrade <compétence> | /clan skills quests | /clan skills color <0-5>");return true;}
         var skill=ClanSkills.Skill.find(args[2]);
-        if(!leader||skill==null||!ClanSkills.canUpgrade(skillRank(clan,skill),skillPoints(clan))){msg(p,"Chef, compétence valide et point disponible requis.");return true;}
+        if(!leader||skill==null||!ClanSkills.canUpgrade(skillRank(clan,skill),skillPoints(clan))||(skill==ClanSkills.Skill.STORAGE&&chestLevel(clan)>=7)){msg(p,"Chef, compétence valide et point disponible requis.");return true;}
         openSkillConfirm(p,clan,skill);return true;
     }
     private void confirmSkill(Player p,String clan,ClanSkills.Skill skill,int expected){
         if(!core.isEconomyPlayer(p)||!id(p).equals(db.getString(clanPath(clan)+".owner"))||skillRank(clan,skill)!=expected||!ClanSkills.canUpgrade(expected,skillPoints(clan))){msg(p,"Compétence ou points modifiés.");return;}
-        if(skill==ClanSkills.Skill.STORAGE&&(chestBusy(clan)||chestLevel(clan)>=7)){msg(p,"Coffre ouvert ou déjà au maximum.");openClanSkills(p,clan);return;}
+        if(skill==ClanSkills.Skill.STORAGE&&(!prepareChest(clan)||chestBusy(clan)||chestLevel(clan)>=7)){msg(p,"Coffre ouvert ou déjà au maximum.");openClanSkills(p,clan);return;}
         String snapshot=db.saveToString();db.set(clanPath(clan)+".skills."+skill.id,expected+1);
         if(saveClanChange(p,snapshot)){msg(p,skill.label+" amélioré au niveau "+(expected+1)+".");if(skill==ClanSkills.Skill.QUESTS)claimClanQuestIfReady(p,clan); }
         openClanSkills(p,clan);
