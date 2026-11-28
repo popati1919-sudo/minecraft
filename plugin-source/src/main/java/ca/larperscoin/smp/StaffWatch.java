@@ -47,6 +47,7 @@ final class StaffWatch implements Listener, CommandExecutor {
             else p.sendMessage("Utilise /modo ou /modo help.");
             return true;
         }
+        if(plugin instanceof LarpersCoin core&&!core.authenticatedPlayer(p)){p.sendMessage("Authentification ou récupération requise.");return true;}
         if(active(p)) { restore(p);return true; }
         if(!p.hasPermission("larpers.staff") || plugin.getConfig().getBoolean("network.auth-only",false)) {
             p.sendMessage("Surveillance réservée au staff sur le SMP.");return true;
@@ -186,10 +187,14 @@ final class StaffWatch implements Listener, CommandExecutor {
             }
             features.setVanished(p,state.getBoolean("hidden"));
             p.getInventory().setContents(items);
+            String session=state.getString("session");
+            NamespacedKey receipt=new NamespacedKey(plugin,"modo_restore_"+(session==null?UUID.randomUUID().toString():session));
+            p.getPersistentDataContainer().set(receipt,PersistentDataType.BYTE,(byte)1);
             p.getPersistentDataContainer().remove(key);p.getPersistentDataContainer().remove(sessionKey);
             p.saveData();
-            String session=state.getString("session");
+            if(!verifyReceipt(p,receipt)){p.kickPlayer("Sauvegarde modo non confirmée. Reconnecte-toi ou contacte un administrateur.");throw new java.io.IOException("Reçu de restauration absent");}
             if(session!=null){try{var backup=backupPath(p,session);if(java.nio.file.Files.exists(backup)){var archive=backup.getParent().resolve("completed");java.nio.file.Files.createDirectories(archive);java.nio.file.Files.move(backup,archive.resolve(backup.getFileName()));}}catch(java.io.IOException ex){plugin.getLogger().warning("Archive modo: "+ex.getMessage());}}
+            p.getPersistentDataContainer().remove(receipt);p.saveData();
             recoveryWarnings.remove(p.getUniqueId());
             p.sendMessage("Retour à ta position. Inventaire restauré.");
         } catch(Exception ex) {
@@ -229,8 +234,18 @@ final class StaffWatch implements Listener, CommandExecutor {
     @EventHandler(ignoreCancelled=true) public void drop(PlayerDropItemEvent e) {
         if(active(e.getPlayer())) e.setCancelled(true);
     }
-    @EventHandler public void join(PlayerJoinEvent e) {
-        if(active(e.getPlayer())) {restore(e.getPlayer());if(active(e.getPlayer()))e.getPlayer().kickPlayer("Inventaire modo à vérifier par un administrateur.");}
+    boolean recoverAuthenticated(Player p){if(active(p))restore(p);return p.isOnline()&&!active(p)&&!recoveryWarnings.contains(p.getUniqueId());}
+    private boolean verifyReceipt(Player p,NamespacedKey key)throws java.io.IOException{
+        if(Bukkit.getWorlds().isEmpty())return false;
+        var world=Bukkit.getWorlds().getFirst().getWorldFolder().toPath().toAbsolutePath().normalize();
+        for(String layout:List.of("players/data","playerdata")){
+            var root=world;
+            for(int depth=0;root!=null&&depth<5;depth++,root=root.getParent()){
+                var file=root.resolve(layout).resolve(p.getUniqueId()+".dat");
+                if(java.nio.file.Files.isRegularFile(file)&&PlayerReceipt.exists(file,key.toString()))return true;
+            }
+        }
+        return false;
     }
     @EventHandler public void quit(PlayerQuitEvent e) {
         if(active(e.getPlayer())) restore(e.getPlayer());
