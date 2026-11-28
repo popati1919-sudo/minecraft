@@ -478,6 +478,10 @@ public final class SecureTradeManager implements Listener {
     boolean commerce(Player p,ItemStack[] after,double delta,UUID seller,double sellerCredit,String auctionId,Map<String,Object> listing,boolean remove,String type){
         return inventoryTransaction(p,after,tx->economy.commitCommerce(tx,p.getUniqueId(),delta,seller,sellerCredit,auctionId,listing,remove,type));
     }
+    boolean shopSale(Player p,ItemStack[] after,double proceeds,Map<String,Long> quantities,String type) {
+        return inventoryTransaction(p,after,tx->economy.commitCommerce(tx,p.getUniqueId(),proceeds,null,0,null,null,false,type,null,quantities));
+    }
+
     boolean shopPurchase(Player p,ItemStack[] after,double price,String key){
         return inventoryTransaction(p,after,tx->economy.commitCommerce(tx,p.getUniqueId(),-price,null,0,null,null,false,"SHOP_BUY",key));
     }

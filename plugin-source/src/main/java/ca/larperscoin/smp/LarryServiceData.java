@@ -14,6 +14,8 @@ final class LarryServiceData {
     private final LarpersCoin plugin;
     private volatile Map<UUID,Mute> snapshot=Map.of();
     private boolean warned;
+    private boolean initialized;
+    private long nextCleanup;
     LarryServiceData(LarpersCoin plugin) {
         this.plugin=plugin;
         Path local=plugin.getDataFolder().toPath().toAbsolutePath().normalize();
@@ -28,9 +30,15 @@ final class LarryServiceData {
     Map<UUID,Mute> snapshot(){ return snapshot; }
     private Map<UUID,Mute> read(Path path) throws Exception {
         var result=new HashMap<UUID,Mute>();
-        if(!Files.exists(path)) return result;
+        if(Files.notExists(path)) {
+            if(initialized || Files.exists(path.resolveSibling(path.getFileName()+".bak"))) {
+                throw new IOException("Fichier des mutes manquant");
+            }
+            return result;
+        }
         var y=new YamlConfiguration();
         y.load(path.toFile());
+        initialized=true;
         for(String key:y.getKeys(false)) {
             try {
                 UUID id=UUID.fromString(key);
@@ -42,20 +50,33 @@ final class LarryServiceData {
         return result;
     }
     synchronized void refresh() {
-        try { snapshot=Map.copyOf(read(file)); warned=false; }
+        try {
+            snapshot=Map.copyOf(read(file));
+            warned=false;
+            long now=System.currentTimeMillis();
+            if(now>=nextCleanup&&snapshot.values().stream().anyMatch(mute->!mute.active())){
+                nextCleanup=now+60_000;
+                write(null,null);
+            }
+        }
         catch(Exception ex) {
             if(!warned) plugin.getLogger().warning("Mutes illisibles; dernier état conservé: "+ex.getMessage());
             warned=true;
         }
     }
     synchronized boolean set(UUID id,Mute mute) {
+        return write(id,mute);
+    }
+
+    private boolean write(UUID id,Mute mute) {
         Path tmp=null;
         try {
             Files.createDirectories(file.getParent());
             try(var channel=FileChannel.open(file.resolveSibling(file.getFileName()+".lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE);
                 var lock=channel.lock()) {
                 var next=read(file);
-                if(mute==null) next.remove(id); else next.put(id,mute);
+                if(id!=null){if(mute==null)next.remove(id);else next.put(id,mute);}
+                next.values().removeIf(muteEntry -> !muteEntry.active());
                 var y=new YamlConfiguration();
                 for(var entry:next.entrySet()){
                     String key=entry.getKey().toString(); Mute m=entry.getValue();
@@ -67,6 +88,7 @@ final class LarryServiceData {
                 if(Files.exists(file)) Files.copy(file,file.resolveSibling(file.getFileName()+".bak"),StandardCopyOption.REPLACE_EXISTING);
                 try { Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); }
                 catch(AtomicMoveNotSupportedException ex){ Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING); }
+                initialized=true;
                 snapshot=Map.copyOf(next);
                 return true;
             }

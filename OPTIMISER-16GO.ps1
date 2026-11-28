@@ -47,8 +47,9 @@ foreach ($server in $servers) {
     }
     foreach ($key in @('max-players','view-distance','simulation-distance')) { $lines.Add("$key=$($settings[$key])") }
     Write-ConfigFile $properties (($lines -join "`r`n") + "`r`n")
-    Write-ConfigFile $heap ("-Xmx$($server.Heap)G`r`n")
-    Write-Host "$($server.Name) : $($server.Heap) GiB, visibilite $($server.View), simulation $($server.Simulation)"
+    if (!(Test-Path -LiteralPath $heap)) { Write-ConfigFile $heap ("-Xmx$($server.Heap)G`r`n") }
+    $heapLimit = [IO.File]::ReadAllText($heap).Trim()
+    Write-Host "$($server.Name) : $heapLimit, visibilite $($server.View), simulation $($server.Simulation)"
 }
 Write-Host "Sauvegardes de configuration : $backup"
 Write-Host 'Fusionner les reglages Paper de docs/PERFORMANCE-100-JOUEURS.md sans ecraser les secrets Velocity.'

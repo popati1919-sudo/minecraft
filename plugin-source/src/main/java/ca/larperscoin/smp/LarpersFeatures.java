@@ -83,6 +83,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private final Map<UUID, String> selectorSearch = new HashMap<>();
     private final Set<UUID> awaitingSelectorSearch = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Map<UUID, String> bountySearch = new HashMap<>();
+    private final Map<UUID, Integer> bountyPages = new HashMap<>();
     private final Set<UUID> awaitingBountySearch = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<UUID> awaitingBountyListSearch = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private final Set<UUID> awaitingLotteryAmount = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -113,7 +114,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         auctionsReady=core.migrateAuctions(db.getConfigurationSection("ah"));
         for(var e:SHOP_PRICES.entrySet()){String k=e.getKey();if(!db.contains("shop.sell-prices."+k))db.set("shop.sell-prices."+k,e.getValue());if(!db.contains("shop.buy-prices."+k))db.set("shop.buy-prices."+k,Math.max(.02,e.getValue()*2.8));}
         if(!db.contains("market.inactivity-start"))db.set("market.inactivity-start",System.currentTimeMillis());
-        Bukkit.getScheduler().runTask(plugin,this::rebuildRecipeCaps);
+        Bukkit.getScheduler().runTask(plugin,this::refreshRecipeCatalog);
+        if(!plugin.getConfig().getBoolean("network.auth-only",false))
+            Bukkit.getScheduler().runTaskTimer(plugin,this::refreshRecipeCatalog,1200L,1200L);
         if(!plugin.getConfig().getBoolean("network.auth-only",false))Bukkit.getScheduler().runTaskTimer(plugin,this::raiseIdlePrices,20L,300L);
         if(!db.contains("market.next-refresh"))db.set("market.next-refresh",System.currentTimeMillis()+MARKET_REFRESH_MILLIS);
         long delay=Math.max(1,(db.getLong("market.next-refresh")-System.currentTimeMillis())/50L);
@@ -416,9 +419,12 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 String name=Bukkit.getOfflinePlayer(entry.getKey()).getName();
                 return name!=null&&name.toLowerCase(Locale.ROOT).contains(query);
             })
-            .sorted(Map.Entry.<UUID,Double>comparingByValue().reversed()).toList();
+            .sorted(Map.Entry.<UUID,Double>comparingByValue().reversed().thenComparing(Map.Entry::getKey)).toList();
+        int lastPage=Math.max(0,(entries.size()-1)/45);
+        int page=Math.clamp(bountyPages.getOrDefault(viewer.getUniqueId(),0),0,lastPage);
+        bountyPages.put(viewer.getUniqueId(),page);
         int slot=0;
-        for(Map.Entry<UUID,Double> entry:entries) {
+        for(Map.Entry<UUID,Double> entry:entries.subList(page*45,Math.min(entries.size(),(page+1)*45))) {
             if(slot>=45)break;
             OfflinePlayer target=Bukkit.getOfflinePlayer(entry.getKey());
             String name=target.getName()==null?entry.getKey().toString().substring(0,8):target.getName();
@@ -429,7 +435,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         inv.setItem(46,item(Material.COMPASS,"Rechercher une prime","Filtrer par pseudo"));
         inv.setItem(47,item(Material.MILK_BUCKET,"Effacer la recherche"));
         inv.setItem(49,item(Material.BARRIER,"Fermer"));
-        inv.setItem(53,item(Material.SUNFLOWER,"Actualiser",entries.size()+" prime(s) active(s)"));
+        if(page>0)inv.setItem(48,item(Material.ARROW,"Page précédente"));
+        if(page<lastPage)inv.setItem(50,item(Material.ARROW,"Page suivante"));
+        inv.setItem(53,item(Material.SUNFLOWER,"Actualiser","Page "+(page+1)+"/"+(lastPage+1),entries.size()+" prime(s) active(s)"));
         LpcMenuTheme.frame(inv);
         viewer.openInventory(inv);
     }
@@ -576,7 +584,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 case "invsee" -> {
                     if(!staff(sender)){msg(sender,"Permission insuffisante.");return true;}
                     if(a.length!=1){msg(sender,"Usage : /invsee <joueur>");return true;}
-                    Player t=Bukkit.getPlayerExact(a[0]); Player p=player(sender); if(p!=null){if(t==null)msg(p,"Joueur introuvable ou hors ligne.");else p.openInventory(t.getInventory());} return true;
+                    Player t=Bukkit.getPlayerExact(a[0]); Player p=player(sender); if(p!=null){if(t==null)msg(p,"Joueur introuvable ou hors ligne.");else core.openInvsee(p,t);} return true;
                 }
                 case "staffchat" -> {
                     if(!staff(sender)){msg(sender,"Permission insuffisante.");return true;}
@@ -626,7 +634,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             String address=args[1];
             if(!address.matches("(?i)^(?:[a-z0-9.-]+|\\[[0-9a-f:]+\\])(?::[0-9]{1,5})?$")){msg(sender,"Adresse invalide. Exemple: play.exemple.ca:25565");return true;}
             int colon=address.lastIndexOf(':');
-            if(colon>0&&address.charAt(0)!='['){try{int port=Integer.parseInt(address.substring(colon+1));if(port<1||port>65535)throw new NumberFormatException();}catch(NumberFormatException ex){msg(sender,"Port invalide (1 à 65535).");return true;}}
+            if(colon>0&&(address.charAt(0)!='['||colon>address.indexOf(']'))){try{int port=Integer.parseInt(address.substring(colon+1));if(port<1||port>65535)throw new NumberFormatException();}catch(NumberFormatException ex){msg(sender,"Port invalide (1 à 65535).");return true;}}
             String serverName=String.join(" ",Arrays.copyOfRange(args,2,args.length)).trim();
             if(serverName.isEmpty()||serverName.length()>32){msg(sender,"Le nom doit contenir entre 1 et 32 caractères.");return true;}
             plugin.getConfig().set("server-display.ip",address);
@@ -638,7 +646,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 display.set("server-display.ip",address);
                 display.set("server-display.name",serverName);
                 try { display.save(new File(lobbyData,"server-display.yml")); }
-                catch(IOException ex){plugin.getLogger().warning("Impossible de sauvegarder l'adresse TAB partagée: "+ex.getMessage());}
+                catch(IOException ex){
+                    plugin.getLogger().warning("Impossible de sauvegarder l'adresse TAB partagée: "+ex.getMessage());
+                    msg(sender,"Adresse locale enregistrée, mais mise à jour du TAB réseau impossible.");
+                    return true;
+                }
             }
             msg(sender,"Adresse affichée mise à jour sur le réseau: "+serverName+" — "+address+".");
             return true;
@@ -734,7 +746,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(targetClan!=null){msg(p,"Ce joueur appartient déjà à un clan.");return true;}
                 String invite="invites."+target.getUniqueId();
                 if(db.contains(invite)&&db.getLong("invite-expires."+target.getUniqueId())>System.currentTimeMillis()){msg(p,"Ce joueur a déjà une invitation.");return true;}
-                db.set(invite,own);db.set("invite-expires."+target.getUniqueId(),System.currentTimeMillis()+86400000L);save();
+                String snapshot=db.saveToString();
+                db.set(invite,own);db.set("invite-expires."+target.getUniqueId(),System.currentTimeMillis()+86400000L);
+                if(!saveClanChange(p,snapshot))return true;
                 if(target.isOnline())msg(target.getPlayer(),"Invitation au clan "+db.getString(path+".name")+". Fais /clan join "+own);
                 msg(p,"Invitation enregistrée pour "+a[1]+". Le joueur pourra la rejoindre avec /clan join "+own+".");return true;
             }
@@ -841,7 +855,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(!id(p).equals(db.getString(clanPath(own)+".owner"))||a.length!=3){msg(p,"Chef: /clan allies request|accept|remove <clan>");return true;}
                 String other=a[2].toLowerCase(Locale.ROOT);if(!db.contains(clanPath(other))||other.equals(own)){msg(p,"Clan invalide.");return true;}
                 if(a[1].equalsIgnoreCase("request")) {
-                    db.set("alliance-requests."+other+"."+own,System.currentTimeMillis()+86400000L);save();
+                    String snapshot=db.saveToString();
+                    db.set("alliance-requests."+other+"."+own,System.currentTimeMillis()+86400000L);
+                    if(!saveClanChange(p,snapshot))return true;
                     msg(p,"Demande d'alliance envoyée à "+db.getString(clanPath(other)+".name")+". Le chef adverse doit accepter.");
                     for(Player online:Bukkit.getOnlinePlayers()) if(id(online).equals(db.getString(clanPath(other)+".owner"))) msg(online,"Demande d'alliance de "+db.getString(clanPath(own)+".name")+". /clan allies accept "+own);
                     return true;
@@ -849,12 +865,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(a[1].equalsIgnoreCase("accept")) {
                     if(db.getLong("alliance-requests."+own+"."+other,0L)<=System.currentTimeMillis()){msg(p,"Aucune demande de ce clan.");return true;}
                     List<String> mine=db.getStringList(ap), theirs=db.getStringList(clanPath(other)+".allies");
+                    String snapshot=db.saveToString();
                     if(!mine.contains(other))mine.add(other);if(!theirs.contains(own))theirs.add(own);
-                    db.set(ap,mine);db.set(clanPath(other)+".allies",theirs);db.set("alliance-requests."+own+"."+other,null);save();msg(p,"Alliance bilatérale créée.");return true;
+                    db.set(ap,mine);db.set(clanPath(other)+".allies",theirs);db.set("alliance-requests."+own+"."+other,null);if(!saveClanChange(p,snapshot))return true;msg(p,"Alliance bilatérale créée.");return true;
                 }
                 if(a[1].equalsIgnoreCase("remove")) {
                     List<String> mine=db.getStringList(ap), theirs=db.getStringList(clanPath(other)+".allies");
-                    mine.remove(other);theirs.remove(own);db.set(ap,mine);db.set(clanPath(other)+".allies",theirs);save();msg(p,"Alliance supprimée des deux clans.");return true;
+                    String snapshot=db.saveToString();
+                    mine.remove(other);theirs.remove(own);db.set(ap,mine);db.set(clanPath(other)+".allies",theirs);if(!saveClanChange(p,snapshot))return true;msg(p,"Alliance supprimée des deux clans.");return true;
                 }
                 msg(p,"Choisis request, accept ou remove.");return true;
             }
@@ -1286,9 +1304,40 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return true;
     }
 
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void onPistonExtend(org.bukkit.event.block.BlockPistonExtendEvent e) {
+        movePlacedBlocks(e.getBlocks(),e.getDirection());
+    }
+
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void onPistonRetract(org.bukkit.event.block.BlockPistonRetractEvent e) {
+        movePlacedBlocks(e.getBlocks(),e.getDirection().getOppositeFace());
+    }
+
+    private void movePlacedBlocks(List<org.bukkit.block.Block> blocks,org.bukkit.block.BlockFace direction) {
+        Set<String> destinations=new HashSet<>();
+        for(var block:blocks) {
+            String source=blockKey(block);
+            if(playerPlacedBlocks.remove(source)||db.getBoolean("player-placed-blocks."+source,false)) {
+                db.set("player-placed-blocks."+source,null);
+                destinations.add(blockKey(block.getRelative(direction)));
+            }
+        }
+        if(destinations.isEmpty())return;
+        for(String destination:destinations) {
+            playerPlacedBlocks.add(destination);
+            db.set("player-placed-blocks."+destination,true);
+        }
+        saveSoon();
+    }
+
+    private String blockKey(org.bukkit.block.Block block) {
+        return block.getWorld().getUID()+":"+block.getX()+":"+block.getY()+":"+block.getZ();
+    }
+
     @EventHandler(ignoreCancelled=true,priority=EventPriority.MONITOR) public void onQuestBlockPlace(BlockPlaceEvent e) {
         var b=e.getBlockPlaced();
-        String loc=b.getWorld().getUID()+":"+b.getX()+":"+b.getY()+":"+b.getZ();
+        String loc=blockKey(b);
         playerPlacedBlocks.add(loc);
         db.set("player-placed-blocks."+loc,true);
         addAchievementProgress(e.getPlayer(),"blocks-placed",1);
@@ -1301,7 +1350,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         String key=achievementChunkKey(block.getWorld(),block.getChunk().getX(),block.getChunk().getZ());
         db.set("achievement-invalid-chunks."+key,reason);
     }
-    @EventHandler public void onAnyExplosion(EntityExplodeEvent e) {
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void onAnyExplosion(EntityExplodeEvent e) {
         if(e.blockList().isEmpty()) return;
         boolean creeper=e.getEntity() instanceof org.bukkit.entity.Creeper;
         Map<String,Boolean> allowedChunks=new HashMap<>();
@@ -1339,7 +1388,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
     }
 
-    @EventHandler public void onBlockExplosion(org.bukkit.event.block.BlockExplodeEvent e) {
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void onBlockExplosion(org.bukkit.event.block.BlockExplodeEvent e) {
         if(e.blockList().isEmpty()) return;
         for(var block:e.blockList()) {
             String key=achievementChunkKey(block.getWorld(),block.getChunk().getX(),block.getChunk().getZ());
@@ -1352,10 +1401,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         Player p=e.getPlayer();
         if(p.getGameMode()==org.bukkit.GameMode.CREATIVE) return;
         var b=e.getBlock();
-        String loc=b.getWorld().getUID()+":"+b.getX()+":"+b.getY()+":"+b.getZ();
+        String loc=blockKey(b);
         if(playerPlacedBlocks.remove(loc) || db.getBoolean("player-placed-blocks."+loc,false)) {
             db.set("player-placed-blocks."+loc,null);
-            saveSoon();return; // Un bloc replacé ne génère pas une nouvelle récompense de minage.
+            saveSoon();
+            if (!(b.getBlockData() instanceof Ageable age) || age.getAge() < age.getMaximumAge()) return;
+            progressQuest(p,"crops");
+            addAchievementProgress(p,"farm-crops",1);
+            return;
         } else if(b.getType().name().endsWith("_LOG") && !b.getType().name().startsWith("STRIPPED_") &&
             p.getInventory().getItemInMainHand().getType().name().endsWith("_AXE")) {
             generalProgress(p,"logs-chopped");
@@ -1380,7 +1433,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     @EventHandler public void onPvpKill(PlayerDeathEvent e) {
         Player killer=e.getEntity().getKiller();
         Player victim=e.getEntity();
-        if(killer==null || killer.getUniqueId().equals(victim.getUniqueId())) return;
+        if(killer==null || killer.getUniqueId().equals(victim.getUniqueId()) || !core.isEconomyPlayer(killer)) return;
         String a=killer.getUniqueId().toString(),b=victim.getUniqueId().toString();
         String pair=a.compareTo(b)<0?a+"|"+b:b+"|"+a;
         String path="pvp-anti-farm."+pair;
@@ -1434,11 +1487,18 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             saveSoon();
         }
     }
-    @EventHandler public void onPotionUsed(PlayerItemConsumeEvent e) {
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void onPotionUsed(PlayerItemConsumeEvent e) {
         Material type=e.getItem().getType();
-        if(type==Material.POTION || type==Material.SPLASH_POTION || type==Material.LINGERING_POTION)
+        if(type==Material.POTION)
             addAchievementProgress(e.getPlayer(),"potions-used",1);
     }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void onPotionLaunch(org.bukkit.event.entity.ProjectileLaunchEvent e) {
+        if (e.getEntity() instanceof org.bukkit.entity.ThrownPotion potion && potion.getShooter() instanceof Player player) {
+            addAchievementProgress(player,"potions-used",1);
+        }
+    }
+
     private void recordCollection(Player p) {
         if(p==null) return;
         String path=achievementPath(p)+".collected-materials";
@@ -1658,6 +1718,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private List<RecipeEconomy.Rule> recipeRules;
+    private void refreshRecipeCatalog() {
+        recipeRules=null;
+        rebuildRecipeCaps();
+        if(recipePricingReady&&reconcileSales())save();
+    }
     private void rebuildRecipeCaps(){
         try{
             Map<String,Double> purchase=new HashMap<>();
@@ -1698,16 +1763,47 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             plugin.getLogger().info("Marché anti-arbitrage : "+rules.size()+" recettes contrôlées, "+skipped+" recettes spéciales non modélisées.");
         }catch(RuntimeException ex){recipePricingReady=false;plugin.getLogger().severe("Boutique suspendue : contrôle des recettes impossible : "+ex.getMessage());}
     }
+    private boolean reconcileSales(){
+        Map<String,Long> quantities=new HashMap<>();
+        for(String key:SHOP.keySet()) {
+            long committed=core.committedSaleQuantity(key);
+            String checkpoint="market.processed-sold."+key;
+            long processed=db.getLong(checkpoint);
+            if(committed<=processed)continue;
+            long quantity=committed-processed;
+            quantities.put(key,quantity);
+            db.set(checkpoint,committed);
+            db.set("market.window-sold."+key,db.getLong("market.window-sold."+key)+quantity);
+            db.set("market.total-sold."+key,db.getLong("market.total-sold."+key)+quantity);
+            db.set("market.sales-total",db.getLong("market.sales-total")+quantity);
+        }
+        if(quantities.isEmpty())return false;
+        recordFastSales(quantities);
+        return true;
+    }
+
     private static final long FAST_MARKET_WINDOW=MarketPolicy.WINDOW_MILLIS;
     private void recordFastSales(Map<String,Long> quantities){
         long now=System.currentTimeMillis();Map<String,Double> normalized=new HashMap<>();
         for(var e:quantities.entrySet()){MarketUnit unit=MARKET_UNITS.get(e.getKey());normalized.merge(unit==null?e.getKey():unit.key(),e.getValue()*(unit==null?1:unit.quantity()),Double::sum);}
         boolean changed=false;
         for(var e:normalized.entrySet()){
-            String key=e.getKey(),path="market.fast-window."+key;long start=db.getLong(path+".start",0);
-            double old=now-start>=FAST_MARKET_WINDOW||now<start?0:db.getDouble(path+".count",0);
-            if(old==0)db.set(path+".start",now);
-            double count=old+e.getValue();db.set(path+".count",count);
+            String key=e.getKey(),path="market.fast-sales."+key;
+            long second=now/1000L;
+            long oldest=second-FAST_MARKET_WINDOW/1000L+1;
+            var buckets=db.getConfigurationSection(path);
+            if(buckets==null)buckets=db.createSection(path);
+            double old=0;
+            for(String stamp:buckets.getKeys(false)){
+                long bucket;
+                try{bucket=Long.parseLong(stamp);}
+                catch(NumberFormatException ex){buckets.set(stamp,null);continue;}
+                if(bucket<oldest||bucket>second)buckets.set(stamp,null);
+                else old+=buckets.getDouble(stamp);
+            }
+            String bucket=Long.toString(second);
+            buckets.set(bucket,buckets.getDouble(bucket)+e.getValue());
+            double count=old+e.getValue();
             long steps=MarketPolicy.steps(old,count);if(steps==0)continue;
             double current=rawShopSellPrice(key),base=SHOP_PRICES.getOrDefault(key,.05);
             double next=MarketPolicy.fastPrice(current,base,steps);
@@ -1740,6 +1836,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         plugin.getLogger().info("Marché Larry : "+changes+" familles de ressources sans achat depuis 6 h, hausse de "+rate+" %.");
     }
     private void recalculateMarketPrices() {
+        String snapshot=db.saveToString();
         Map<String,Double> sales=new HashMap<>();
         for(String key:SHOP.keySet()) {
             long count=Math.max(0,db.getLong("market.window-sold."+key,0));
@@ -1751,11 +1848,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             if(MARKET_UNITS.containsKey(key)) continue;
             double sold=sales.getOrDefault(key,0.0);
             if(sold<=0)continue; // Ne jamais annuler les hausses dues à une absence d’achat.
-            double sell=Math.min(rawShopSellPrice(key),Math.max(.01,entry.getValue()*(1-Math.min(.60,sold/512.0*.12))));
+            double sell=Math.min(rawShopSellPrice(key),Math.max(.01,rawShopSellPrice(key)*(1-Math.min(.60,sold/512.0*.12))));
             db.set("shop.sell-prices."+key,Math.round(sell*10000)/10000.0);
             db.set("shop.buy-prices."+key,Math.round(sell*2.8*10000)/10000.0);
         }
-        rebuildRecipeCaps();
         for(String key:SHOP.keySet()) {
             List<Double> trend=db.getDoubleList("market.price-history."+key);
             trend.add(shopSellPrice(key));
@@ -1766,7 +1862,12 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         long now=System.currentTimeMillis();
         db.set("market.last-refresh",now);
         db.set("market.next-refresh",now+MARKET_REFRESH_MILLIS);
-        save();
+        if(!save()){
+            try { db.loadFromString(snapshot); }
+            catch(org.bukkit.configuration.InvalidConfigurationException ex) { throw new IllegalStateException("Restauration du marché impossible",ex); }
+            return;
+        }
+        rebuildRecipeCaps();
         plugin.getLogger().info("Marché Larry recalculé; prochaine actualisation dans 6 heures.");
     }
     private String marketTimeLeft(){long ms=Math.max(0,db.getLong("market.next-refresh",System.currentTimeMillis())-System.currentTimeMillis());return(ms/3600000)+" h "+((ms/60000)%60)+" min";}
@@ -1787,7 +1888,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return MarketPolicy.net(saleNet(Math.round(shopSellPrice(key)*quantity*10000)/10000.0),quantity);
     }
 
-    private boolean sellStack(Player p,int inventorySlot,int amount){if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return false;}ItemStack stack=p.getInventory().getItem(inventorySlot);if(stack==null||stack.getType().isAir()||amount<1||amount>stack.getAmount()){msg(p,"Quantité invalide ou aucun objet vendable.");return false;}String k=stack.getType().name().toLowerCase(Locale.ROOT);if(!SHOP.containsKey(k)||SHOP_BLOCKED.contains(stack.getType())||SHOP_BLOCKED_NAMES.contains(stack.getType().name())||k.contains("netherite")){msg(p,"Cet objet ne peut pas être vendu.");return false;}if(stack.hasItemMeta()){msg(p,"Les objets renommés ou enchantés ne sont pas acceptés.");return false;}if(!safeSale(k)){msg(p,"Vente suspendue pour éviter un arbitrage sous le prix minimum.");return false;}double total=shopProceeds(k,amount);if(total<=0||!Double.isFinite(core.balance(p.getUniqueId())+total)){msg(p,"Vente impossible.");return false;}int left=stack.getAmount()-amount;ItemStack[] after=p.getInventory().getStorageContents();if(left<=0)after[inventorySlot]=null;else {after[inventorySlot]=stack.clone();after[inventorySlot].setAmount(left);}if(!tradeManager.commerce(p,after,total,null,0,null,null,false,"SHOP_SELL")){msg(p,"Vente non confirmée.");return false;}db.set("market.window-sold."+k,db.getLong("market.window-sold."+k,0L)+amount);db.set("market.total-sold."+k,db.getLong("market.total-sold."+k,0L)+amount);db.set("market.sales-total",db.getLong("market.sales-total",0L)+amount);db.set("market.sales-count",db.getLong("market.sales-count",0L)+1);recordFastSales(Map.of(k,(long)amount));List<Map<String,Object>> h=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> r=new LinkedHashMap<>();for(var x:old.entrySet())r.put(String.valueOf(x.getKey()),x.getValue());h.add(r);}Map<String,Object> row=new LinkedHashMap<>();row.put("type","VENTE");row.put("item",k);row.put("amount",amount);row.put("total",total);row.put("player",p.getName());row.put("time",System.currentTimeMillis());h.add(0,row);if(h.size()>100)h=new ArrayList<>(h.subList(0,100));db.set("market.history",h);save();msg(p,"Vente: "+amount+" x "+k+" pour "+formatShopPrice(total)+" Larry. Prix mis à jour dans "+marketTimeLeft()+".");return true;}
+    private boolean sellStack(Player p,int inventorySlot,int amount){if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return false;}ItemStack stack=p.getInventory().getItem(inventorySlot);if(stack==null||stack.getType().isAir()||amount<1||amount>stack.getAmount()){msg(p,"Quantité invalide ou aucun objet vendable.");return false;}String k=stack.getType().name().toLowerCase(Locale.ROOT);if(!SHOP.containsKey(k)||SHOP_BLOCKED.contains(stack.getType())||SHOP_BLOCKED_NAMES.contains(stack.getType().name())||k.contains("netherite")){msg(p,"Cet objet ne peut pas être vendu.");return false;}if(stack.hasItemMeta()){msg(p,"Les objets renommés ou enchantés ne sont pas acceptés.");return false;}if(!safeSale(k)){msg(p,"Vente suspendue pour éviter un arbitrage sous le prix minimum.");return false;}double total=shopProceeds(k,amount);if(total<=0||!Double.isFinite(core.balance(p.getUniqueId())+total)){msg(p,"Vente impossible.");return false;}int left=stack.getAmount()-amount;ItemStack[] after=p.getInventory().getStorageContents();if(left<=0)after[inventorySlot]=null;else {after[inventorySlot]=stack.clone();after[inventorySlot].setAmount(left);}if(!tradeManager.shopSale(p,after,total,Map.of(k,(long)amount),"SHOP_SELL")){msg(p,"Vente non confirmée.");return false;}reconcileSales();db.set("market.sales-count",db.getLong("market.sales-count",0L)+1);List<Map<String,Object>> h=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> r=new LinkedHashMap<>();for(var x:old.entrySet())r.put(String.valueOf(x.getKey()),x.getValue());h.add(r);}Map<String,Object> row=new LinkedHashMap<>();row.put("type","VENTE");row.put("item",k);row.put("amount",amount);row.put("total",total);row.put("player",p.getName());row.put("time",System.currentTimeMillis());h.add(0,row);if(h.size()>100)h=new ArrayList<>(h.subList(0,100));db.set("market.history",h);save();msg(p,"Vente: "+amount+" x "+k+" pour "+formatShopPrice(total)+" Larry. Prix mis à jour dans "+marketTimeLeft()+".");return true;}
     private boolean sellShop(Player p,int amount){return sellStack(p,p.getInventory().getHeldItemSlot(),amount);}
     private boolean isSellable(ItemStack stack){if(stack==null||stack.getType().isAir())return false;String k=stack.getType().name().toLowerCase(Locale.ROOT);return SHOP.containsKey(k)&&safeSale(k)&&!SHOP_BLOCKED.contains(stack.getType())&&!SHOP_BLOCKED_NAMES.contains(stack.getType().name())&&!k.contains("netherite")&&!stack.hasItemMeta();}
     private double sellAllValue(Player p) {
@@ -1820,14 +1921,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
         double total=units/10000.0;
         if(sold==0||!Double.isFinite(total)||total<=0){msg(p,"Aucun objet vendable.");return;}
-        if(!tradeManager.commerce(p,after,total,null,0,null,null,false,"SHOP_SELL_ALL")){msg(p,"Vente non confirmée.");return;}
-        for(var entry:quantities.entrySet()){
-            String k=entry.getKey();long amount=entry.getValue();
-            db.set("market.window-sold."+k,db.getLong("market.window-sold."+k,0L)+amount);
-            db.set("market.total-sold."+k,db.getLong("market.total-sold."+k,0L)+amount);
-        }
-        recordFastSales(quantities);
-        db.set("market.sales-total",db.getLong("market.sales-total",0L)+sold);
+        if(!tradeManager.shopSale(p,after,total,quantities,"SHOP_SELL_ALL")){msg(p,"Vente non confirmée.");return;}
+        reconcileSales();
         db.set("market.sales-count",db.getLong("market.sales-count",0L)+piles);
         db.set("market.history",new ArrayList<>(history.subList(0,Math.min(100,history.size()))));save();
         msg(p,"Vente totale terminée : "+sold+" objet(s) pour "+formatShopPrice(total)+" Larry.");openSellMenu(p);
@@ -2052,7 +2147,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             if(slot==49){viewer.closeInventory();return;}
             if(slot==45){openBountyTargets(viewer);return;}
             if(slot==46){awaitingBountyListSearch.add(viewer.getUniqueId());viewer.closeInventory();msg(viewer,"Écris le pseudo à rechercher dans le chat (ou 'annuler').");return;}
-            if(slot==47){bountySearch.remove(viewer.getUniqueId());openBountyMenu(viewer);return;}
+            if(slot==47){bountySearch.remove(viewer.getUniqueId());bountyPages.remove(viewer.getUniqueId());nextMenuAction(viewer,menuHolder.inventory,()->openBountyMenu(viewer));return;}
+            if((slot==48||slot==50)&&e.getCurrentItem()!=null&&e.getCurrentItem().getType()==Material.ARROW){
+                nextMenuAction(viewer,menuHolder.inventory,()->{
+                    bountyPages.merge(viewer.getUniqueId(),slot==48?-1:1,Integer::sum);
+                    openBountyMenu(viewer);
+                });
+                return;
+            }
             if(slot==53){openBountyMenu(viewer);return;}
             return;
         }
@@ -2216,7 +2318,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         rankTargets.remove(id);frozen.remove(id);awaitingAhSearch.remove(id);awaitingShopSearch.remove(id);pendingBountyTarget.remove(id);
         awaitingSelectorSearch.remove(id);awaitingBountySearch.remove(id);
         awaitingLotteryAmount.remove(id);awaitingAdminIp.remove(id);awaitingBountyListSearch.remove(id);
-        selectorAction.remove(id);selectorSearch.remove(id);bountySearch.remove(id);
+        selectorAction.remove(id);selectorSearch.remove(id);bountySearch.remove(id);bountyPages.remove(id);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void onChatSearch(org.bukkit.event.player.AsyncPlayerChatEvent e) {
         Player sender=e.getPlayer();
@@ -2268,7 +2370,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 if(query.equalsIgnoreCase("annuler")){msg(sender,"Recherche de primes annulée.");openBountyMenu(sender);return;}
                 if(query.length()>64){msg(sender,"Pseudo trop long.");openBountyMenu(sender);return;}
-                bountySearch.put(senderId,query);openBountyMenu(sender);
+                bountySearch.put(senderId,query);bountyPages.remove(senderId);openBountyMenu(sender);
             });
             return;
         }
