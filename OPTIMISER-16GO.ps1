@@ -10,11 +10,11 @@ $network = (Test-Path (Join-Path $rootPath 'SMP\server.properties')) -and (Test-
 $servers = @()
 if ($network) {
     $servers = @(
-        @{ Name='SMP'; Path=(Join-Path $rootPath 'SMP'); Heap=9; View=5; Simulation=3 },
+        @{ Name='SMP'; Path=(Join-Path $rootPath 'SMP'); Heap=9; View=6; Simulation=4 },
         @{ Name='Lobby'; Path=(Join-Path $rootPath 'Lobby'); Heap=1; View=3; Simulation=2 }
     )
 } elseif (Test-Path (Join-Path $rootPath 'server.properties')) {
-    $servers = @(@{ Name='Paper'; Path=$rootPath; Heap=10; View=5; Simulation=3 })
+    $servers = @(@{ Name='Paper'; Path=$rootPath; Heap=10; View=6; Simulation=4 })
 } else { throw 'Dossier Larry SMP introuvable.' }
 $backup = Join-Path $rootPath ('larry-config-backups\' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -39,7 +39,7 @@ foreach ($server in $servers) {
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     Copy-Item -LiteralPath $properties -Destination $destination
     if (Test-Path -LiteralPath $heap) { Copy-Item -LiteralPath $heap -Destination $destination }
-    $settings = @{ 'max-players'='100'; 'view-distance'=[string]$server.View; 'simulation-distance'=[string]$server.Simulation }
+    $settings = @{ 'max-players'=$(if ($server.Name -eq 'Lobby') { '500' } else { '100' }); 'view-distance'=[string]$server.View; 'simulation-distance'=[string]$server.Simulation }
     $lines = New-Object 'System.Collections.Generic.List[string]'
     foreach ($line in [IO.File]::ReadAllLines($properties)) {
         if ($line -match '^\s*(max-players|view-distance|simulation-distance)\s*=') { continue }
