@@ -14,7 +14,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 final class RamCommand implements CommandExecutor, Listener {
     private static final long GIB=1L<<30;
-    private static final List<Integer> PRESETS=List.of(1,2,3,4,6,8,12,16,24);
+    private static final List<Integer> PRESETS=List.of(1,2,3,4,6,8,9,10,12);
     private final Path file=Path.of("larry-heap.args");
     private final JavaPlugin plugin;
     private static final class RamMenu implements InventoryHolder {
@@ -37,12 +37,12 @@ final class RamCommand implements CommandExecutor, Listener {
             String arg=Files.readString(Path.of("..",other,"larry-heap.args")).trim();
             if(arg.matches("-Xmx[1-9][0-9]{0,5}G"))return 1+Long.parseLong(arg.substring(4,arg.length()-1));
         } catch(IOException|NumberFormatException ignored){}
-        return 1+(other.equals("Lobby")?1:4);
+        return 1+(other.equals("Lobby")?1:9);
     }
     private long limit() {
         var os=ManagementFactory.getOperatingSystemMXBean();
         if(os instanceof com.sun.management.OperatingSystemMXBean machine && machine.getTotalMemorySize()>0)
-            return Math.max(0, machine.getTotalMemorySize()/GIB - 3 - siblingReserve());
+            return Math.max(0, machine.getTotalMemorySize()/GIB - 4 - siblingReserve());
         return 0;
     }
 
@@ -66,7 +66,7 @@ final class RamCommand implements CommandExecutor, Listener {
         } catch(IOException ex){sender.sendMessage("Impossible de sauvegarder la limite RAM.");}
     }
     @Override public boolean onCommand(CommandSender sender,Command cmd,String label,String[] args) {
-        if(!sender.hasPermission("larpers.admin")){sender.sendMessage("Permission refusée.");return true;}
+        if(!sender.hasPermission("larpers.admin")||(sender instanceof Player p&&plugin instanceof LarpersCoin core&&!core.authenticatedPlayer(p))){sender.sendMessage("Permission refusée.");return true;}
         if(args.length==1){set(sender,args[0]);return true;}
         if(args.length!=0)return false;
         String saved="non configurée";
@@ -92,7 +92,7 @@ final class RamCommand implements CommandExecutor, Listener {
         if(e.getView().getTopInventory().getHolder() instanceof RamMenu) e.setCancelled(true);
     }
     @EventHandler public void click(InventoryClickEvent e) {
-        if(!TITLE.equals(e.getView().getTitle()))return;
+        if(!(e.getView().getTopInventory().getHolder() instanceof RamMenu))return;
         e.setCancelled(true);
         int slot=e.getRawSlot();
         if(e.getWhoClicked() instanceof Player p && p.hasPermission("larpers.admin") && slot>=0 && slot<PRESETS.size() && e.getCurrentItem()!=null){
