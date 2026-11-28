@@ -23,6 +23,11 @@ final class ClanSkills {
         long spent=0;for(int value:ranks.values())spent+=rank(value);
         return Math.max(0,earned-spent);
     }
+    static boolean sameClan(String displayed,String current){return displayed!=null&&displayed.equals(current);}
+    static boolean chestQuoteValid(int expectedPaid,int expectedCapacity,double expectedPrice,int paid,int capacity,double price,boolean busy){
+        return !busy&&paid>=1&&paid<7&&capacity>=paid&&capacity<7&&expectedPaid==paid&&expectedCapacity==capacity
+            &&Double.isFinite(price)&&price>0&&Double.compare(expectedPrice,price)==0;
+    }
     static boolean canUpgrade(int rank,long available){return rank>=0&&rank<MAX_RANK&&available>=1;}
     static double tax(double base,int rank){return Math.max(0,base-0.5*rank(rank));}
     static int capacityLevel(int paid,int rank){return Math.min(7,Math.max(1,paid)+rank(rank));}
