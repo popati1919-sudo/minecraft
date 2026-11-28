@@ -391,6 +391,8 @@ jobs:
           cd /d "%~dp0"
           where java >nul 2>nul
           if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
+          java -XshowSettings:properties -version 2>&1 | findstr /r /c:"java.specification.version = 25$" >nul
+          if errorlevel 1 (echo Selectionne Java 25 dans le PATH puis relance ce fichier.& pause & exit /b 1)
           for %%S in (Lobby SMP) do (
             findstr /i /c:"eula=true" "%%S\eula.txt" >nul
             if errorlevel 1 (
@@ -400,9 +402,11 @@ jobs:
             )
           )
           start "Larry Lobby" cmd /k "cd /d ""%~dp0Lobby"" && java -Dlarpers.server=Lobby -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
-          timeout /t 8 /nobreak >nul
+          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25566); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
+          if errorlevel 1 (echo Lobby ne repond pas sur 25566. Consulte Lobby\logs\latest.log.& pause & exit /b 1)
           start "Larry SMP" cmd /k "cd /d ""%~dp0SMP"" && java -Dlarpers.server=SMP -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
-          timeout /t 8 /nobreak >nul
+          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25567); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
+          if errorlevel 1 (echo SMP ne repond pas sur 25567. Consulte SMP\logs\latest.log.& pause & exit /b 1)
           start "Larry Velocity" cmd /k "cd /d ""%~dp0Velocity"" && java -Xms512M -Xmx1G -jar velocity.jar"
           echo Reseau demarre. Les joueurs se connectent sur le port Java 25565.
           echo Bedrock: port UDP 19132 apres configuration Geyser.
@@ -549,8 +553,11 @@ jobs:
           net session >nul 2>&1
           if errorlevel 1 (echo Execute ce fichier en administrateur.& pause & exit /b 1)
           netsh advfirewall firewall add rule name="Larpers Java Velocity TCP 25565" dir=in action=allow protocol=TCP localport=25565
+          if errorlevel 1 (echo Echec de creation de la regle du pare-feu.& pause & exit /b 1)
           netsh advfirewall firewall add rule name="Larpers Bedrock TCP 19132" dir=in action=allow protocol=TCP localport=19132
+          if errorlevel 1 (echo Echec de creation de la regle du pare-feu.& pause & exit /b 1)
           netsh advfirewall firewall add rule name="Larpers Bedrock UDP 19132" dir=in action=allow protocol=UDP localport=19132
+          if errorlevel 1 (echo Echec de creation de la regle du pare-feu.& pause & exit /b 1)
           echo Pare-feu Windows configure. Redirige aussi ces ports sur ton routeur.
           echo N'ouvre JAMAIS les ports backend 25566 et 25567 sur Internet.
           pause
