@@ -52,6 +52,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private final Map<String, UUID> clanChestUsers = new HashMap<>();
     private static final class LarryMenuHolder implements InventoryHolder {
         final String title; Inventory inventory; ItemStack[] snapshot; double[] quotes; ItemStack offered; int offeredSlot;
+        String editorCategory, movingItem; int editorPage; List<String> editorItems;
         LarryMenuHolder(String title){this.title=title;}
         @Override public Inventory getInventory(){return inventory;}
     }
@@ -351,6 +352,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         inv.setItem(28,item(Material.COMMAND_BLOCK,"Gestion OP","Choisir un joueur","Confirmation obligatoire"));
         inv.setItem(30,item(Material.COMPASS,"Adresse du serveur","IP actuelle: "+serverDisplay("ip","Non configurée"),"Clique puis saisis: IP nom"));
         inv.setItem(32,item(Material.SHIELD,"Anti-triche","/ac status"));
+        inv.setItem(38,item(Material.CHEST,"Organiser la boutique","Déplacer les articles par clic"));
         inv.setItem(40,item(Material.NAME_TAG,"Grades des joueurs","Ouvrir /rank"));
         inv.setItem(34,item(Material.SUNFLOWER,"Actualiser le menu"));
         inv.setItem(49,item(Material.BARRIER,"Fermer"));
@@ -686,6 +688,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return MarketPolicy.validIdleRate(rate)?rate:1.0;
     }
     private boolean adminMarketCommand(CommandSender sender,String[] args){
+        if(args.length==2 && args[1].equalsIgnoreCase("edit") && sender instanceof Player p){openMarketEditor(p,null,null,0);return true;}
         if(args.length>=2 && args[1].equalsIgnoreCase("move"))return moveShopItem(sender,args);
         if(args.length==1){msg(sender,"Marché : hausse après 6 h sans achat = "+formatShopPrice(idleIncreaseRate())+" %. /admin market increase <0-100>");return true;}
         if(args.length!=3||!args[1].equalsIgnoreCase("increase")){msg(sender,"Usage : /admin market increase <pourcentage>");return true;}
@@ -1645,6 +1648,62 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         openShopEntries(p,category,entries,page);
     }
 
+    private void openMarketEditor(Player p,String category,String moving,int requestedPage){
+        if(!core.isLpcAdmin(p))return;
+        Inventory inv=menu(54,"Larry | Organiser la boutique");
+        LarryMenuHolder view=(LarryMenuHolder)inv.getHolder();
+        view.editorCategory=category;
+        view.movingItem=moving;
+        if(category==null){
+            inv.setItem(4,item(Material.BOOK,moving==null?"Choisis la catégorie de l’objet":"Choisis la catégorie de destination"));
+            for(int i=0;i<AISLES.size();i++)inv.setItem(9+i,item(shopCategoryIcon(AISLES.get(i)),AISLES.get(i)));
+        }else{
+            List<String> keys=orderedShopKeys(category);
+            if(moving!=null)keys.remove(moving);
+            view.editorItems=List.copyOf(keys);
+            int positions=keys.size()+(moving==null?0:1);
+            int last=Math.max(0,(positions-1)/36);
+            int page=Math.clamp(requestedPage,0,last);
+            view.editorPage=page;
+            inv.setItem(4,item(Material.BOOK,category+" — "+(page+1)+"/"+(last+1),
+                moving==null?"Clique sur l’objet à déplacer":"Placement de "+shopDisplayName(moving)));
+            for(int i=page*36;i<Math.min(positions,(page+1)*36);i++){
+                boolean end=i==keys.size();
+                inv.setItem(9+i%36,item(end?Material.HOPPER:SHOP.get(keys.get(i)),end?"À la fin":shopDisplayName(keys.get(i)),
+                    moving==null?"Choisir cet objet":"Insérer ici en position "+(i+1)));
+            }
+            if(page>0)inv.setItem(45,item(Material.ARROW,"Page précédente"));
+            if(page<last)inv.setItem(53,item(Material.ARROW,"Page suivante"));
+            inv.setItem(47,item(Material.COMPASS,"Choisir une autre catégorie"));
+        }
+        inv.setItem(49,item(Material.BARRIER,"Retour au menu admin"));
+        p.openInventory(inv);
+    }
+
+    private void clickMarketEditor(Player p,LarryMenuHolder view,int slot){
+        if(!core.isLpcAdmin(p)||slot<0||slot>=54||view.inventory.getItem(slot)==null)return;
+        String category=view.editorCategory,moving=view.movingItem;
+        if(slot==49){openAdmin(p);return;}
+        if(category==null){
+            if(slot>=9&&slot<9+AISLES.size())openMarketEditor(p,AISLES.get(slot-9),moving,0);
+            return;
+        }
+        if(slot==47){openMarketEditor(p,null,moving,0);return;}
+        if(slot==45||slot==53){openMarketEditor(p,category,moving,view.editorPage+(slot==45?-1:1));return;}
+        if(slot<9||slot>44)return;
+        int index=view.editorPage*36+slot-9;
+        if(moving==null){openMarketEditor(p,null,view.editorItems.get(index),0);return;}
+        List<String> current=orderedShopKeys(category);
+        current.remove(moving);
+        if(!current.equals(view.editorItems)){
+            msg(p,"La catégorie a changé. Choisis de nouveau la position.");
+            openMarketEditor(p,category,moving,view.editorPage);
+            return;
+        }
+        moveShopItem(p,new String[]{"market","move",moving,Integer.toString(index+1),category});
+        openMarketEditor(p,category,null,view.editorPage);
+    }
+
     private boolean moveShopItem(CommandSender sender,String[] args) {
         if(args.length!=4 && args.length!=5){msg(sender,"/admin market move <objet> <position> [catégorie]");return true;}
         String key=args[2].toLowerCase(Locale.ROOT);
@@ -2041,6 +2100,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         if(!(e.getView().getTopInventory().getHolder() instanceof LarryMenuHolder menuHolder))return;
         boolean cancelled=e.isCancelled();e.setCancelled(true);
         if(cancelled||!menuHolder.title.equals(title)||!(e.getWhoClicked() instanceof Player viewerAuth)||!core.authenticatedPlayer(viewerAuth))return;
+        if(title.equals("Larry | Organiser la boutique")){
+            int slot=e.getRawSlot();
+            nextMenuAction(viewerAuth,menuHolder.inventory,()->clickMarketEditor(viewerAuth,menuHolder,slot));
+            return;
+        }
         if(e.getRawSlot()<0||e.getRawSlot()>=e.getView().getTopInventory().getSize()||e.getClick()!=ClickType.LEFT)return;
         if(title.equals("Larry | Succès")) {
             e.setCancelled(true);
@@ -2139,6 +2203,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     msg(p,"Écris: <adresse:port> <nom du serveur> (ex.: play.exemple.ca:25565 Larry SMP).");
                 }
                 case 32 -> {p.closeInventory();p.performCommand("ac status");}
+                case 38 -> nextMenuAction(p,menuHolder.inventory,()->openMarketEditor(p,null,null,0));
                 case 34 -> openAdmin(p);
                 case 40 -> openPlayerSelector(p,"rank");
                 default -> { }
