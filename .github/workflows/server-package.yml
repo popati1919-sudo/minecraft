@@ -234,8 +234,8 @@ jobs:
           server-port=25565
           server-ip=
           motd=Bienvenue sur Larry SMP!
-          view-distance=5
-          simulation-distance=3
+          view-distance=6
+          simulation-distance=4
           network-compression-threshold=512
           spawn-protection=0
           allow-flight=false
@@ -413,8 +413,8 @@ jobs:
           cp docs/PERFORMANCE-100-JOUEURS.md package/LarrySMP-Server-Ready/docs/
           grep -Fx -- '-Xmx10G' package/LarrySMP-Server-Ready/larry-heap.args
           grep -Fx 'max-players=100' package/LarrySMP-Server-Ready/server.properties
-          grep -Fx 'simulation-distance=3' package/LarrySMP-Server-Ready/server.properties
-          grep -Fx 'view-distance=5' package/LarrySMP-Server-Ready/server.properties
+          grep -Fx 'simulation-distance=4' package/LarrySMP-Server-Ready/server.properties
+          grep -Fx 'view-distance=6' package/LarrySMP-Server-Ready/server.properties
 
       - name: Creer le ZIP du serveur
         run: |
