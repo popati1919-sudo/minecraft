@@ -253,15 +253,15 @@ jobs:
           gamemode=survival
           difficulty=normal
           hardcore=false
-          max-players=100
+          max-players=$([ "$SERVER" = "Lobby" ] && echo 500 || echo 100)
           online-mode=false
           enforce-secure-profile=false
           pvp=$PVP
           server-port=$PORT
           server-ip=127.0.0.1
           motd=Larry SMP $SERVER
-          view-distance=$([ "$SERVER" = "Lobby" ] && echo 3 || echo 5)
-          simulation-distance=$([ "$SERVER" = "Lobby" ] && echo 2 || echo 3)
+          view-distance=$([ "$SERVER" = "Lobby" ] && echo 3 || echo 6)
+          simulation-distance=$([ "$SERVER" = "Lobby" ] && echo 2 || echo 4)
           network-compression-threshold=512
           spawn-protection=0
           allow-flight=true
@@ -627,8 +627,8 @@ jobs:
           grep -Fx -- '-Xmx9G' package/LarrySMP-Network/SMP/larry-heap.args
           grep -Fx -- '-Xmx1G' package/LarrySMP-Network/Lobby/larry-heap.args
           grep -Fx 'max-players=100' package/LarrySMP-Network/SMP/server.properties
-          grep -Fx 'simulation-distance=3' package/LarrySMP-Network/SMP/server.properties
-          grep -Fx 'view-distance=5' package/LarrySMP-Network/SMP/server.properties
+          grep -Fx 'simulation-distance=4' package/LarrySMP-Network/SMP/server.properties
+          grep -Fx 'view-distance=6' package/LarrySMP-Network/SMP/server.properties
           grep -Fx 'online-mode = false' package/LarrySMP-Network/Velocity/velocity.toml
           grep -Fx 'server-ip=127.0.0.1' package/LarrySMP-Network/SMP/server.properties
 
