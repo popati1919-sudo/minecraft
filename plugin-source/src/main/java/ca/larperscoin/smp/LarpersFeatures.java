@@ -52,7 +52,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private final Map<String, UUID> clanChestUsers = new HashMap<>();
     private static final class LarryMenuHolder implements InventoryHolder {
         final String title; Inventory inventory; ItemStack[] snapshot; double[] quotes; ItemStack offered; int offeredSlot;
-        String editorCategory, movingItem; int editorPage; List<String> editorItems;
+        String editorCategory; List<String> selection; boolean placing; int editorPage; List<String> editorItems;
         LarryMenuHolder(String title){this.title=title;}
         @Override public Inventory getInventory(){return inventory;}
     }
@@ -688,7 +688,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return MarketPolicy.validIdleRate(rate)?rate:1.0;
     }
     private boolean adminMarketCommand(CommandSender sender,String[] args){
-        if(args.length==2 && args[1].equalsIgnoreCase("edit") && sender instanceof Player p){openMarketEditor(p,null,null,0);return true;}
+        if(args.length==2 && args[1].equalsIgnoreCase("edit") && sender instanceof Player p){openMarketEditor(p,null,List.of(),false,0);return true;}
         if(args.length>=2 && args[1].equalsIgnoreCase("move"))return moveShopItem(sender,args);
         if(args.length==1){msg(sender,"Marché : hausse après 6 h sans achat = "+formatShopPrice(idleIncreaseRate())+" %. /admin market increase <0-100>");return true;}
         if(args.length!=3||!args[1].equalsIgnoreCase("increase")){msg(sender,"Usage : /admin market increase <pourcentage>");return true;}
@@ -1648,60 +1648,71 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         openShopEntries(p,category,entries,page);
     }
 
-    private void openMarketEditor(Player p,String category,String moving,int requestedPage){
+    private void openMarketEditor(Player p,String category,List<String> selection,boolean placing,int requestedPage){
         if(!core.isLpcAdmin(p))return;
         Inventory inv=menu(54,"Larry | Organiser la boutique");
         LarryMenuHolder view=(LarryMenuHolder)inv.getHolder();
         view.editorCategory=category;
-        view.movingItem=moving;
+        view.selection=List.copyOf(selection);
+        view.placing=placing;
         if(category==null){
-            inv.setItem(4,item(Material.BOOK,moving==null?"Choisis la catégorie de l’objet":"Choisis la catégorie de destination"));
+            inv.setItem(4,item(Material.BOOK,!placing?"Choisis la catégorie de l’objet":"Choisis la catégorie de destination"));
             for(int i=0;i<AISLES.size();i++)inv.setItem(9+i,item(shopCategoryIcon(AISLES.get(i)),AISLES.get(i)));
         }else{
             List<String> keys=orderedShopKeys(category);
-            if(moving!=null)keys.remove(moving);
+            if(placing)keys.removeAll(selection);
             view.editorItems=List.copyOf(keys);
-            int positions=keys.size()+(moving==null?0:1);
+            int positions=keys.size()+(placing?1:0);
             int last=Math.max(0,(positions-1)/36);
             int page=Math.clamp(requestedPage,0,last);
             view.editorPage=page;
             inv.setItem(4,item(Material.BOOK,category+" — "+(page+1)+"/"+(last+1),
-                moving==null?"Clique sur l’objet à déplacer":"Placement de "+shopDisplayName(moving)));
+                placing?"Choisis la position du groupe":"Clique pour sélectionner ou désélectionner"));
             for(int i=page*36;i<Math.min(positions,(page+1)*36);i++){
                 boolean end=i==keys.size();
                 inv.setItem(9+i%36,item(end?Material.HOPPER:SHOP.get(keys.get(i)),end?"À la fin":shopDisplayName(keys.get(i)),
-                    moving==null?"Choisir cet objet":"Insérer ici en position "+(i+1)));
+                    placing?"Insérer ici en position "+(i+1):selection.contains(keys.get(i))?"§aSélectionné — retirer":"Ajouter à la sélection"));
             }
             if(page>0)inv.setItem(45,item(Material.ARROW,"Page précédente"));
             if(page<last)inv.setItem(53,item(Material.ARROW,"Page suivante"));
             inv.setItem(47,item(Material.COMPASS,"Choisir une autre catégorie"));
         }
+        if(!placing&&!selection.isEmpty())inv.setItem(51,item(Material.LIME_DYE,"Déplacer la sélection ("+selection.size()+")"));
         inv.setItem(49,item(Material.BARRIER,"Retour au menu admin"));
         p.openInventory(inv);
     }
 
     private void clickMarketEditor(Player p,LarryMenuHolder view,int slot){
         if(!core.isLpcAdmin(p)||slot<0||slot>=54||view.inventory.getItem(slot)==null)return;
-        String category=view.editorCategory,moving=view.movingItem;
+        String category=view.editorCategory;
+        List<String> selection=view.selection;
+        boolean placing=view.placing;
+        if(slot==51&&!placing&&!selection.isEmpty()){openMarketEditor(p,null,selection,true,0);return;}
         if(slot==49){openAdmin(p);return;}
         if(category==null){
-            if(slot>=9&&slot<9+AISLES.size())openMarketEditor(p,AISLES.get(slot-9),moving,0);
+            if(slot>=9&&slot<9+AISLES.size())openMarketEditor(p,AISLES.get(slot-9),selection,placing,0);
             return;
         }
-        if(slot==47){openMarketEditor(p,null,moving,0);return;}
-        if(slot==45||slot==53){openMarketEditor(p,category,moving,view.editorPage+(slot==45?-1:1));return;}
+        if(slot==47){openMarketEditor(p,null,selection,placing,0);return;}
+        if(slot==45||slot==53){openMarketEditor(p,category,selection,placing,view.editorPage+(slot==45?-1:1));return;}
         if(slot<9||slot>44)return;
         int index=view.editorPage*36+slot-9;
-        if(moving==null){openMarketEditor(p,null,view.editorItems.get(index),0);return;}
-        List<String> current=orderedShopKeys(category);
-        current.remove(moving);
-        if(!current.equals(view.editorItems)){
-            msg(p,"La catégorie a changé. Choisis de nouveau la position.");
-            openMarketEditor(p,category,moving,view.editorPage);
+        if(!placing){
+            List<String> next=new ArrayList<>(selection);
+            String key=view.editorItems.get(index);
+            if(!next.remove(key))next.add(key);
+            openMarketEditor(p,category,next,false,view.editorPage);
             return;
         }
-        moveShopItem(p,new String[]{"market","move",moving,Integer.toString(index+1),category});
-        openMarketEditor(p,category,null,view.editorPage);
+        List<String> current=orderedShopKeys(category);
+        current.removeAll(selection);
+        if(!current.equals(view.editorItems)){
+            msg(p,"La catégorie a changé. Choisis de nouveau la position.");
+            openMarketEditor(p,category,selection,placing,view.editorPage);
+            return;
+        }
+        if(placeShopItems(p,selection,category,current,index))
+            openMarketEditor(p,category,List.of(),false,view.editorPage);
     }
 
     private boolean moveShopItem(CommandSender sender,String[] args) {
@@ -1716,20 +1727,28 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         int position;
         try { position=Integer.parseInt(args[3]); } catch(NumberFormatException ex){position=0;}
         if(position<1||position>order.size()+1){msg(sender,"Position entre 1 et "+(order.size()+1)+".");return true;}
+        placeShopItems(sender,List.of(key),target,order,position-1);
+        return true;
+    }
+
+    private boolean placeShopItems(CommandSender sender,List<String> selection,String target,List<String> order,int index){
         String snapshot=db.saveToString();
-        order.add(position-1,key);
-        db.set("shop.order."+target,order);
-        db.set("shop.category."+key,target);
-        if(!source.equals(target)){
+        Set<String> sources=new HashSet<>();
+        for(String key:selection)sources.add(shopCategoryFor(key));
+        sources.remove(target);
+        for(String source:sources){
             List<String> previous=db.getStringList("shop.order."+source);
-            previous.remove(key);
+            previous.removeAll(selection);
             db.set("shop.order."+source,previous);
         }
+        order.addAll(index,selection);
+        db.set("shop.order."+target,order);
+        for(String key:selection)db.set("shop.category."+key,target);
         if(!save()){
             try{db.loadFromString(snapshot);}catch(Exception ex){throw new IllegalStateException(ex);}
-            msg(sender,"Déplacement annulé : sauvegarde impossible.");return true;
+            msg(sender,"Déplacement annulé : sauvegarde impossible.");return false;
         }
-        msg(sender,key+" déplacé dans "+target+" en position "+position+".");return true;
+        msg(sender,selection.size()+" article(s) déplacé(s) dans "+target+" en position "+(index+1)+".");return true;
     }
     private void openShopSearch(Player p,int page){String q=shopSearch.getOrDefault(p.getUniqueId(),"").toLowerCase(Locale.ROOT).trim();List<Map.Entry<String,Material>> entries=SHOP.entrySet().stream().filter(e->e.getKey().contains(q)||shopDisplayName(e.getKey()).toLowerCase(Locale.ROOT).contains(q)).sorted(Comparator.comparing(e->shopDisplayName(e.getKey()),String.CASE_INSENSITIVE_ORDER)).toList();openShopEntries(p,"__SEARCH__",entries,page);}
     private void openShopEntries(Player p,String category,List<Map.Entry<String,Material>> entries,int page) {
@@ -2203,7 +2222,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     msg(p,"Écris: <adresse:port> <nom du serveur> (ex.: play.exemple.ca:25565 Larry SMP).");
                 }
                 case 32 -> {p.closeInventory();p.performCommand("ac status");}
-                case 38 -> nextMenuAction(p,menuHolder.inventory,()->openMarketEditor(p,null,null,0));
+                case 38 -> nextMenuAction(p,menuHolder.inventory,()->openMarketEditor(p,null,List.of(),false,0));
                 case 34 -> openAdmin(p);
                 case 40 -> openPlayerSelector(p,"rank");
                 default -> { }
