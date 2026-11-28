@@ -23,6 +23,7 @@ final class NetworkQueue implements Listener {
     private final Consumer<Player> transfer;
     private final Map<UUID,Long> waiting=new LinkedHashMap<>();
     private final Map<UUID,Long> sent=new HashMap<>();
+    private final Map<UUID,Long> refreshed=new HashMap<>();
     private final Map<UUID,Role> roles=new HashMap<>();
     private final Set<UUID> loading=new HashSet<>();
     private long lastWarning;
@@ -71,8 +72,8 @@ final class NetworkQueue implements Listener {
                 }
                 continue;
             }
-            sent.remove(id);
-            write(path(id,"request"),entry.getValue()+" "+(now+REQUEST_TTL));
+            if(sent.remove(id)!=null)refreshed.remove(id);
+            if(now-refreshed.getOrDefault(id,0L)>=5000){write(path(id,"request"),entry.getValue()+" "+(now+REQUEST_TTL));refreshed.put(id,now);}
             String display="§eFile d'attente : vérification des places...";
             try{String[] fields=Files.readString(path(id,"position")).split(" ");if(Long.parseLong(fields[0])>now)display="§6Larry SMP §7| §ePosition "+fields[1]+" / "+fields[2];}catch(Exception ignored){}
             p.sendActionBar(net.kyori.adventure.text.Component.text(org.bukkit.ChatColor.stripColor(display)));
@@ -83,6 +84,7 @@ final class NetworkQueue implements Listener {
         if(current!=null&&current.expires()>now)return current;
         if(Bukkit.getOfflinePlayer(id).isOp()){Role op=new Role(true,now+5000);roles.put(id,op);return op;}
         if(!Bukkit.getPluginManager().isPluginEnabled("LuckPerms"))return new Role(false,now+5000);
+        if(loading.size()>=16)return null;
         if(loading.add(id)){
             try{
                 LuckPermsProvider.get().getUserManager().loadUser(id).whenComplete((user,error)->{
@@ -96,7 +98,7 @@ final class NetworkQueue implements Listener {
                             ||permission.checkPermission("larpers.anticheat.mod").asBoolean();
                     }
                     final boolean allowed=priority;
-                    Bukkit.getScheduler().runTask(plugin,()->{loading.remove(id);roles.put(id,new Role(allowed,System.currentTimeMillis()+5000));});
+                    Bukkit.getScheduler().runTask(plugin,()->{loading.remove(id);roles.put(id,new Role(allowed,System.currentTimeMillis()+15000));});
                 });
             }catch(RuntimeException ex){loading.remove(id);roles.put(id,new Role(false,now+5000));}
         }
@@ -138,16 +140,22 @@ final class NetworkQueue implements Listener {
         roles.entrySet().removeIf(e->e.getValue().expires()<now-60_000);
     }
     @EventHandler(priority=EventPriority.HIGHEST)
-    public void login(PlayerLoginEvent e){
+    public void preLogin(AsyncPlayerPreLoginEvent e){
+        if(lobby||e.getLoginResult()!=AsyncPlayerPreLoginEvent.Result.ALLOWED)return;
+        if(grant(e.getUniqueId(),System.currentTimeMillis())==null)e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,"Passe par la file d'attente du Lobby Larry SMP.");
+    }
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void fullCheck(io.papermc.paper.event.player.PlayerServerFullCheckEvent e){
         if(lobby)return;
-        Grant reservation=grant(e.getPlayer().getUniqueId(),System.currentTimeMillis());
-        if(reservation==null){if(e.getResult()==PlayerLoginEvent.Result.ALLOWED||e.getResult()==PlayerLoginEvent.Result.KICK_FULL)e.disallow(PlayerLoginEvent.Result.KICK_OTHER,"Passe par la file d'attente du Lobby Larry SMP.");return;}
-        if(reservation.priority()&&e.getResult()==PlayerLoginEvent.Result.KICK_FULL)e.allow();
-        else if(!reservation.priority()&&Bukkit.getOnlinePlayers().size()>=LIMIT&&e.getResult()==PlayerLoginEvent.Result.ALLOWED)e.disallow(PlayerLoginEvent.Result.KICK_FULL,"SMP complet. Rejoins la file du Lobby.");
+        UUID id=e.getPlayerProfile().getId();
+        Grant reservation=id==null?null:grant(id,System.currentTimeMillis());
+        if(reservation==null){e.deny(net.kyori.adventure.text.Component.text("Passe par la file d'attente du Lobby Larry SMP."));return;}
+        if(reservation.priority())e.allow(true);
+        else if(Bukkit.getOnlinePlayers().size()>=LIMIT)e.deny(net.kyori.adventure.text.Component.text("SMP complet. Rejoins la file du Lobby."));
     }
     @EventHandler public void quit(PlayerQuitEvent e){
         if(!lobby)return;
-        UUID id=e.getPlayer().getUniqueId();waiting.remove(id);
+        UUID id=e.getPlayer().getUniqueId();waiting.remove(id);refreshed.remove(id);
         if(sent.remove(id)==null){try{Files.deleteIfExists(path(id,"request"));Files.deleteIfExists(path(id,"position"));}catch(IOException ignored){}}
     }
 }
