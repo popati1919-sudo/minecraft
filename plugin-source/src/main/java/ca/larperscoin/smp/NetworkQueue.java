@@ -133,7 +133,7 @@ final class NetworkQueue implements Listener {
         boolean earlierWaiting=false;
         for(Request request:remaining){
             Role role=role(request.id(),now);
-            if(!earlierWaiting&&role!=null&&occupied<LIMIT){write(path(request.id(),"grant"),(now+GRANT_TTL)+" normal");occupied++;}
+            if(!earlierWaiting&&role!=null&&MarketPolicy.canAdmit(occupied,false)){write(path(request.id(),"grant"),(now+GRANT_TTL)+" normal");occupied++;}
             else{queued.add(request);earlierWaiting=true;}
         }
         for(int i=0;i<queued.size();i++)write(path(queued.get(i).id(),"position"),(now+5000)+" "+(i+1)+" "+queued.size());
@@ -150,7 +150,7 @@ final class NetworkQueue implements Listener {
         UUID id=e.getPlayerProfile().getId();
         Grant reservation=id==null?null:grant(id,System.currentTimeMillis());
         if(reservation==null){e.deny(net.kyori.adventure.text.Component.text("Passe par la file d'attente du Lobby Larry SMP."));return;}
-        if(reservation.priority())e.allow(true);
+        if(reservation.priority()&&MarketPolicy.canAdmit(Bukkit.getOnlinePlayers().size(),true))e.allow(true);
         else if(Bukkit.getOnlinePlayers().size()>=LIMIT)e.deny(net.kyori.adventure.text.Component.text("SMP complet. Rejoins la file du Lobby."));
     }
     @EventHandler public void quit(PlayerQuitEvent e){
