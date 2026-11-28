@@ -112,7 +112,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         try{if(file.exists())db.load(file);}catch(Exception ex){throw new IllegalStateException("features.yml illisible",ex);}
         auctionsReady=core.migrateAuctions(db.getConfigurationSection("ah"));
         for(var e:SHOP_PRICES.entrySet()){String k=e.getKey();if(!db.contains("shop.sell-prices."+k))db.set("shop.sell-prices."+k,e.getValue());if(!db.contains("shop.buy-prices."+k))db.set("shop.buy-prices."+k,Math.max(.02,e.getValue()*2.8));}
+        if(!db.contains("market.inactivity-start"))db.set("market.inactivity-start",System.currentTimeMillis());
         Bukkit.getScheduler().runTask(plugin,this::rebuildRecipeCaps);
+        if(!plugin.getConfig().getBoolean("network.auth-only",false))Bukkit.getScheduler().runTaskTimer(plugin,this::raiseIdlePrices,20L,300L);
         if(!db.contains("market.next-refresh"))db.set("market.next-refresh",System.currentTimeMillis()+MARKET_REFRESH_MILLIS);
         long delay=Math.max(1,(db.getLong("market.next-refresh")-System.currentTimeMillis())/50L);
         Bukkit.getScheduler().runTaskLater(plugin,()->{recalculateMarketPrices();Bukkit.getScheduler().runTaskTimer(plugin,this::recalculateMarketPrices,MARKET_REFRESH_MILLIS/50L,MARKET_REFRESH_MILLIS/50L);},delay);
@@ -615,6 +617,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             else msg(sender,"Mot de passe réinitialisé pour "+args[1]+". S'il était connecté, il a été expulsé et devra refaire /register.");
             return true;
         }
+        if(args[0].equalsIgnoreCase("help")){if(sender instanceof Player p)openAdminGuide(p);else adminGuidePages().forEach(sender::sendMessage);return true;}
+        if(args[0].equalsIgnoreCase("market"))return adminMarketCommand(sender,args);
         if(args[0].equalsIgnoreCase("event")) return adminEventCommand(sender,args);
         if(args[0].equalsIgnoreCase("ip")) {
             if(!sender.isOp()&&!sender.hasPermission("larpers.admin")){msg(sender,"Seul un administrateur peut modifier l'adresse affichée.");return true;}
@@ -639,10 +643,46 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             msg(sender,"Adresse affichée mise à jour sur le réseau: "+serverName+" — "+address+".");
             return true;
         }
-        msg(sender,"Sous-commandes: /admin | /admin reset <joueur> | /admin ip <adresse:port> <nom>");
+        msg(sender,"Sous-commandes : /admin help | /admin market | /admin reset | /admin ip | /admin event");
         return true;
     }
 
+    private List<String> adminGuidePages(){
+        return List.of(
+            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/rank Alex : choisir son grade\n\nUtilise ces outils uniquement pour administrer.",
+            "§2Marché dynamique§r\n\n/admin market : état\n/admin market increase 1 : hausse de 1 % après 6 h sans achat.\n\n0 désactive la hausse.\nTaux actuel : "+formatShopPrice(idleIncreaseRate())+" %",
+            "§2Économie§r\n\n/eco give Alex 100\nAjoute 100 Larry.\n/eco take Alex 100\nRetire 100 Larry.\n/eco set Alex 0\nFixe son solde.\n/history Alex : historique.",
+            "§2Boutique et primes§r\n\n/shop : boutique\n/sell all : vendre avec confirmation\n/ah : hôtel des ventes\n/bounty : primes cumulées, sans expiration.\n\nVente et achat : min. 0,01.",
+            "§2Loterie et événements§r\n\n/lottery start 30\n/lottery draw\n/admin event list\n/admin event start quiz 100\n/admin event status\n/admin event stop",
+            "§2Comptes et grades§r\n\n/admin reset Alex\nEfface son mot de passe : il devra refaire /register.\n/rank Alex : grades.\n\nVérifie toujours le compte.",
+            "§2Surveillance§r\n\n/modo help : guide modo\n/modo : entrer ou sortir\n/tp Alex : observer\n/freeze Alex : bloquer/libérer\n/vanish : invisibilité\n/invsee Alex : inventaire",
+            "§2Modération§r\n\n/mute Alex spam\n/mute Alex 30m spam\n/unmute Alex\n/kick Alex <raison>\n/ban Alex <raison>\n/pardon Alex\n/listban players",
+            "§2IP et anti-triche§r\n\n/banip Alex <raison>\n/pardon-ip <IP>\n/listban ips\n/ac status\n/ac alerts\n/ac info Alex\n/ac top\n/ac log",
+            "§2Serveur et RAM§r\n\n/ram : consulter\n/ram 9 : limite au prochain démarrage SMP.\n/admin ip larry-smp.ca Larry SMP : adresse TAB.\n\nDashboard : port 8765.",
+            "§2File et sauvegardes§r\n\n100 places normales.\nOWNER, ADMIN et MOD : priorité après connexion.\n\nAvant une mise à jour : arrêter le réseau et sauvegarder mondes, inventaires et plugins."
+        );
+    }
+    private void openAdminGuide(Player p){
+        ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
+        var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
+        meta.setTitle("Guide administrateur");meta.setAuthor("Larry SMP");
+        meta.setPages(adminGuidePages());book.setItemMeta(meta);p.openBook(book);
+    }
+    private double idleIncreaseRate(){
+        double rate=db.getDouble("market.idle-increase-percent",1.0);
+        return MarketPolicy.validIdleRate(rate)?rate:1.0;
+    }
+    private boolean adminMarketCommand(CommandSender sender,String[] args){
+        if(args.length==1){msg(sender,"Marché : hausse après 6 h sans achat = "+formatShopPrice(idleIncreaseRate())+" %. /admin market increase <0-100>");return true;}
+        if(args.length!=3||!args[1].equalsIgnoreCase("increase")){msg(sender,"Usage : /admin market increase <pourcentage>");return true;}
+        double rate;
+        try{rate=Double.parseDouble(args[2].replace(',','.'));}catch(NumberFormatException ex){msg(sender,"Pourcentage invalide.");return true;}
+        if(!MarketPolicy.validIdleRate(rate)){msg(sender,"Pourcentage entre 0 et 100, 4 décimales maximum.");return true;}
+        Object previous=db.get("market.idle-increase-percent");db.set("market.idle-increase-percent",rate);
+        if(!save()){db.set("market.idle-increase-percent",previous);msg(sender,"Modification annulée : sauvegarde impossible.");return true;}
+        msg(sender,"Hausse automatique : "+formatShopPrice(rate)+" % toutes les 6 h sans achat. "+(rate==0?"Désactivée.":"Enregistrée."));
+        return true;
+    }
     private boolean adminEventCommand(CommandSender sender,String[] args) {
         boolean admin=sender.isOp() || sender.hasPermission("larpers.admin") || (sender instanceof Player p && core.isLpcAdmin(p));
         if(!admin){msg(sender,"Les événements sont réservés aux administrateurs.");return true;}
@@ -1675,6 +1715,30 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
         if(changed){rebuildRecipeCaps();db.set("market.last-fast-refresh",now);plugin.getLogger().info("Marché Larry : prix ajustés immédiatement après un afflux de ventes.");}
     }
+    private void raiseIdlePrices(){
+        if(!recipePricingReady)return;
+        long now=System.currentTimeMillis(),initialized=db.getLong("market.inactivity-start",now);
+        double rate=idleIncreaseRate();if(rate==0)return;
+        Map<String,Long> purchases=new HashMap<>();
+        for(String key:SHOP.keySet()){
+            MarketUnit unit=MARKET_UNITS.get(key);String group=unit==null?key:unit.key();
+            purchases.merge(group,core.lastShopPurchase(key),Math::max);
+        }
+        Map<String,Object> previous=new HashMap<>();int changes=0;
+        for(String key:purchases.keySet()){
+            String risePath="market.last-idle-rise."+key;
+            if(!MarketPolicy.idleDue(now,initialized,purchases.get(key),db.getLong(risePath,0L)))continue;
+            String sellPath="shop.sell-prices."+key,buyPath="shop.buy-prices."+key;
+            for(String path:List.of(risePath,sellPath,buyPath))previous.put(path,db.get(path));
+            db.set(sellPath,MarketPolicy.idlePrice(rawShopSellPrice(key),rate));
+            db.set(buyPath,MarketPolicy.idlePrice(shopBuyPrice(key),rate));
+            db.set(risePath,now);changes++;
+        }
+        if(changes==0)return;
+        if(!save()){previous.forEach(db::set);return;}
+        rebuildRecipeCaps();
+        plugin.getLogger().info("Marché Larry : "+changes+" familles de ressources sans achat depuis 6 h, hausse de "+rate+" %.");
+    }
     private void recalculateMarketPrices() {
         Map<String,Double> sales=new HashMap<>();
         for(String key:SHOP.keySet()) {
@@ -1686,7 +1750,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             String key=entry.getKey();
             if(MARKET_UNITS.containsKey(key)) continue;
             double sold=sales.getOrDefault(key,0.0);
-            double sell=Math.max(.01,entry.getValue()*(1-Math.min(.60,sold/512.0*.12)));
+            if(sold<=0)continue; // Ne jamais annuler les hausses dues à une absence d’achat.
+            double sell=Math.min(rawShopSellPrice(key),Math.max(.01,entry.getValue()*(1-Math.min(.60,sold/512.0*.12))));
             db.set("shop.sell-prices."+key,Math.round(sell*10000)/10000.0);
             db.set("shop.buy-prices."+key,Math.round(sell*2.8*10000)/10000.0);
         }
@@ -1767,7 +1832,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         db.set("market.history",new ArrayList<>(history.subList(0,Math.min(100,history.size()))));save();
         msg(p,"Vente totale terminée : "+sold+" objet(s) pour "+formatShopPrice(total)+" Larry.");openSellMenu(p);
     }
-    private boolean buyShop(Player p,String key,int amount){if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return true;}if(!SHOP.containsKey(key)){msg(p,"Objet inconnu. Utilise /shop search <objet>.");return true;}if(amount<1||amount>64){msg(p,"Quantité autorisée: 1 à 64.");return true;}ItemStack purchase=new ItemStack(SHOP.get(key),amount);Inventory test=Bukkit.createInventory(null,36);test.setStorageContents(p.getInventory().getStorageContents());if(!test.addItem(purchase.clone()).isEmpty()){msg(p,"Inventaire insuffisant; aucun Larry débité.");return true;}double price=Math.round(shopBuyPrice(key)*amount*10000)/10000.0;if(!Double.isFinite(price)||price<=0||!tradeManager.commerce(p,test.getStorageContents(),-price,null,0,null,null,false,"SHOP_BUY")){msg(p,"Fonds Larry insuffisants. Prix: "+formatShopPrice(price)+" Larry.");return true;}List<Map<String,Object>> history=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> rowCopy=new LinkedHashMap<>();for(var x:old.entrySet())rowCopy.put(String.valueOf(x.getKey()),x.getValue());history.add(rowCopy);}Map<String,Object> buyRow=new LinkedHashMap<>();buyRow.put("type","ACHAT");buyRow.put("item",key);buyRow.put("amount",amount);buyRow.put("total",price);buyRow.put("player",p.getName());buyRow.put("time",System.currentTimeMillis());history.add(0,buyRow);if(history.size()>100)history=new ArrayList<>(history.subList(0,100));db.set("market.history",history);db.set("market.purchase-total",db.getLong("market.purchase-total",0L)+amount);save();msg(p,"Achat effectué: "+amount+" x "+key+" pour "+formatShopPrice(price)+" Larry.");return true;}
+    private boolean buyShop(Player p,String key,int amount){if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return true;}if(!SHOP.containsKey(key)){msg(p,"Objet inconnu. Utilise /shop search <objet>.");return true;}if(amount<1||amount>64){msg(p,"Quantité autorisée: 1 à 64.");return true;}ItemStack purchase=new ItemStack(SHOP.get(key),amount);Inventory test=Bukkit.createInventory(null,36);test.setStorageContents(p.getInventory().getStorageContents());if(!test.addItem(purchase.clone()).isEmpty()){msg(p,"Inventaire insuffisant; aucun Larry débité.");return true;}double price=Math.round(shopBuyPrice(key)*amount*10000)/10000.0;if(!Double.isFinite(price)||price<=0||!tradeManager.shopPurchase(p,test.getStorageContents(),price,key)){msg(p,"Fonds Larry insuffisants. Prix: "+formatShopPrice(price)+" Larry.");return true;}List<Map<String,Object>> history=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> rowCopy=new LinkedHashMap<>();for(var x:old.entrySet())rowCopy.put(String.valueOf(x.getKey()),x.getValue());history.add(rowCopy);}Map<String,Object> buyRow=new LinkedHashMap<>();buyRow.put("type","ACHAT");buyRow.put("item",key);buyRow.put("amount",amount);buyRow.put("total",price);buyRow.put("player",p.getName());buyRow.put("time",System.currentTimeMillis());history.add(0,buyRow);if(history.size()>100)history=new ArrayList<>(history.subList(0,100));db.set("market.history",history);db.set("market.purchase-total",db.getLong("market.purchase-total",0L)+amount);save();msg(p,"Achat effectué: "+amount+" x "+key+" pour "+formatShopPrice(price)+" Larry.");return true;}
     private boolean shop(CommandSender sender,String[] args){if(args.length==0){Player p=player(sender);if(p!=null)openShop(p);return true;}if(args[0].equalsIgnoreCase("sell")){Player p=player(sender);if(p==null)return true;int n=p.getInventory().getItemInMainHand().getAmount();if(args.length>1)try{n=Integer.parseInt(args[1]);}catch(NumberFormatException ex){n=0;}return sellShop(p,n);}if(args.length>=2&&args[0].equalsIgnoreCase("buy")){Player p=player(sender);if(p==null)return true;int n=1;if(args.length>2)try{n=Integer.parseInt(args[2]);}catch(NumberFormatException ex){n=0;}return buyShop(p,args[1].toLowerCase(Locale.ROOT),n);}if(args.length<2||!args[0].equalsIgnoreCase("search")){msg(sender,"Usage: /shop | /shop search <objet> | /shop buy <clé> [quantité] | /shop sell [quantité]");return true;}String q=String.join(" ",Arrays.copyOfRange(args,1,args.length)).toLowerCase(Locale.ROOT);if(sender instanceof Player p){shopSearch.put(p.getUniqueId(),q);openShopSearch(p,0);return true;}List<String> found=SHOP.entrySet().stream().filter(e->e.getKey().contains(q)||e.getValue().name().toLowerCase(Locale.ROOT).contains(q)).limit(30).map(e->e.getKey()+" — Achat "+formatShopPrice(shopBuyPrice(e.getKey()))+" / vente "+formatShopPrice(shopSellPrice(e.getKey()))+" Larry/u").toList();msg(sender,found.isEmpty()?"Aucun objet correspondant.":"Résultats: "+String.join(" | ",found));return true;}
     private boolean auction(CommandSender s,String[] a) {
         Player p=player(s);if(p==null)return true;
@@ -2260,7 +2325,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return options.stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
         }
         if(c.getName().equalsIgnoreCase("admin") && !s.isOp() && !s.hasPermission("larpers.admin"))return List.of();
-        if(c.getName().equalsIgnoreCase("admin")&&a.length==1)return List.of("reset","ip","event");
+        if(c.getName().equalsIgnoreCase("admin")&&a.length==1)return List.of("help","market","reset","ip","event").stream().filter(x->x.startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
+        if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("market"))return List.of("increase");
+        if(c.getName().equalsIgnoreCase("admin")&&a.length==3&&a[0].equalsIgnoreCase("market")&&a[1].equalsIgnoreCase("increase"))return List.of("0","0.5","1","2","5","10");
         if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("event"))return List.of("list","start","stop","status");
         if(c.getName().equalsIgnoreCase("admin")&&a.length==3&&a[0].equalsIgnoreCase("event")&&a[1].equalsIgnoreCase("start"))return List.of("melange","quiz","calcul","reaction");
         if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("reset"))
