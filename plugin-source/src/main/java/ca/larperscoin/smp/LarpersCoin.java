@@ -74,6 +74,10 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private LarpersWebDashboard webDashboard;
     private LarpersAuth auth;
     private File dataFile;
+    private final Map<UUID,String> cachedTags=new java.util.HashMap<>();
+    private final Map<UUID,String> cachedHeaders=new java.util.HashMap<>();
+    private long displayMtime=Long.MIN_VALUE,displaySize=-1;
+    private FileConfiguration cachedDisplay;
     private final DecimalFormat money = new DecimalFormat("#,##0.0000", DecimalFormatSymbols.getInstance(Locale.CANADA_FRENCH));
 
     @Override
@@ -111,7 +115,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
             long remaining=Math.max(1L,lotteryEnd-System.currentTimeMillis());
             lotteryTimer=getServer().getScheduler().runTaskLater(this,()->finishLottery(true),Math.max(1L,remaining/50L));
         }
-        getServer().getScheduler().runTaskTimer(this,this::updatePlayerTags,40L,40L);
+        getServer().getScheduler().runTaskTimer(this,this::updatePlayerTags,40L,100L);
         getServer().getScheduler().runTaskLater(this, () -> {
             org.bukkit.World lobby = Bukkit.getWorld("world");
             if (lobby != null && getConfig().getBoolean("network.auth-only", false)) {
@@ -796,15 +800,20 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private void updatePlayerTags() {
         File lobbyData = new File(getServer().getWorldContainer(), "../Lobby/plugins/LarpersCoin");
         File sharedDisplayFile = new File(lobbyData, "server-display.yml");
-        FileConfiguration display = sharedDisplayFile.isFile()
-                ? YamlConfiguration.loadConfiguration(sharedDisplayFile) : getConfig();
+        long modified=sharedDisplayFile.lastModified(),size=sharedDisplayFile.length();
+        if(cachedDisplay==null||modified!=displayMtime||size!=displaySize){cachedDisplay=sharedDisplayFile.isFile()?YamlConfiguration.loadConfiguration(sharedDisplayFile):getConfig();displayMtime=modified;displaySize=size;}
+        FileConfiguration display=cachedDisplay;
+        Set<UUID> online=new java.util.HashSet<>();
         for(Player p:Bukkit.getOnlinePlayers()) {
-            p.setPlayerListName(rankPrefix(p)+ChatColor.WHITE+p.getName());
+            UUID id=p.getUniqueId();online.add(id);
+            String tag=rankPrefix(p)+ChatColor.WHITE+p.getName();if(!tag.equals(cachedTags.put(id,tag)))p.setPlayerListName(tag);
             String serverName=display.getString("server-display.name",getConfig().getString("server-display.name","Larry SMP"));
             String serverIp=display.getString("server-display.ip",getConfig().getString("server-display.ip","Non configurée"));
             String status=lotteryActive()?ChatColor.LIGHT_PURPLE+"✦ LOTERIE • "+format(lotteryPot())+" Larry ✦":ChatColor.GRAY+"Bienvenue sur le SMP";
-            p.setPlayerListHeaderFooter(ChatColor.GOLD+serverName,status+ChatColor.DARK_GRAY+" | "+ChatColor.YELLOW+"IP: "+serverIp+ChatColor.DARK_GRAY+" | "+ChatColor.GREEN+"Ping: "+p.getPing()+" ms");
+            String header=ChatColor.GOLD+serverName,footer=status+ChatColor.DARK_GRAY+" | "+ChatColor.YELLOW+"IP: "+serverIp+ChatColor.DARK_GRAY+" | "+ChatColor.GREEN+"Ping: "+p.getPing()+" ms";
+            if(!(header+"\n"+footer).equals(cachedHeaders.put(id,header+"\n"+footer)))p.setPlayerListHeaderFooter(header,footer);
         }
+        cachedTags.keySet().retainAll(online);cachedHeaders.keySet().retainAll(online);
     }
     /**
      * Les joueurs dont le pseudo commence par "+" sont entièrement exemptés de GrimAC.
