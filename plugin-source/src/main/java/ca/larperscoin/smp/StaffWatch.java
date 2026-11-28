@@ -27,13 +27,13 @@ final class StaffWatch implements Listener, CommandExecutor {
             sender.hasPermission("larpers.staff") && args.length==1 && "help".startsWith(args[0].toLowerCase(Locale.ROOT))
                 ? List.of("help") : List.of());
         Bukkit.getPluginManager().registerEvents(this,plugin);
-        for(Player p:Bukkit.getOnlinePlayers()) if(active(p)) restore(p);
-        Bukkit.getScheduler().runTaskTimer(plugin,()-> { for(Player p:Bukkit.getOnlinePlayers()) if(active(p) && !p.hasPermission("larpers.staff")) restore(p); },20L,20L);
+        Bukkit.getScheduler().runTaskTimer(plugin,()-> { for(Player p:Bukkit.getOnlinePlayers()) if(active(p) && !p.hasPermission("larpers.staff") && plugin instanceof LarpersCoin core&&core.authenticatedPlayer(p)) restore(p); },20L,20L);
     }
     boolean active(Player p) { return p.getPersistentDataContainer().has(key,PersistentDataType.STRING); }
 
     @Override public boolean onCommand(CommandSender sender,Command cmd,String label,String[] args) {
         Player p=sender instanceof Player player ? player : null;
+        if(p!=null&&plugin instanceof LarpersCoin core&&!core.authenticatedPlayer(p)){p.sendMessage("Authentification ou récupération requise.");return true;}
         if(cmd.getName().equals("tp")) {
             if(p!=null && active(p)) { follow(p,args);return true; }
             if(sender.hasPermission("minecraft.command.teleport"))
@@ -207,6 +207,7 @@ final class StaffWatch implements Listener, CommandExecutor {
     @EventHandler(priority=EventPriority.LOWEST,ignoreCancelled=true)
     public void command(PlayerCommandPreprocessEvent e) {
         if(!active(e.getPlayer())) return;
+        if(plugin instanceof LarpersCoin core&&!core.authenticatedPlayer(e.getPlayer()))return;
         String[] parts=e.getMessage().substring(1).trim().split("\\s+");
         String name=parts[0].toLowerCase(Locale.ROOT);
         if(!e.getPlayer().hasPermission("larpers.staff")) {
@@ -248,9 +249,10 @@ final class StaffWatch implements Listener, CommandExecutor {
         return false;
     }
     @EventHandler public void quit(PlayerQuitEvent e) {
-        if(active(e.getPlayer())) restore(e.getPlayer());
+        // Do not restore an unverified session during disconnect. The snapshot is persisted on entry.
+        recoveryWarnings.remove(e.getPlayer().getUniqueId());
     }
     void shutdown() {
-        for(Player p:Bukkit.getOnlinePlayers()) if(active(p)) restore(p);
+        for(Player p:Bukkit.getOnlinePlayers()) if(active(p)&&plugin instanceof LarpersCoin core&&core.authenticatedPlayer(p)) restore(p);
     }
 }
