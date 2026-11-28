@@ -37,6 +37,9 @@ public final class SecureTradeManager implements Listener {
     private final Set<UUID> opening = new HashSet<>();
     private final Set<UUID> moneyInput = new HashSet<>();
     private final Map<UUID,UUID> invitationTokens=new HashMap<>();
+    private long lastSequence=0;
+    private long nextSequence(){return lastSequence=Math.max(System.currentTimeMillis(),lastSequence+1);}
+    private final Set<UUID> pendingBlocked=new HashSet<>();
     private static final class TradeHolder implements org.bukkit.inventory.InventoryHolder {
         Inventory inventory;
         @Override public Inventory getInventory(){return inventory;}
@@ -314,7 +317,7 @@ public final class SecureTradeManager implements Listener {
         var file=dir.resolve(s.id+".yml");
         var tmp=java.nio.file.Files.createTempFile(dir,"trade-",".tmp");
         var y=new org.bukkit.configuration.file.YamlConfiguration();
-        y.set("first",s.first.toString());y.set("second",s.second.toString());
+        y.set("sequence",nextSequence());y.set("first",s.first.toString());y.set("second",s.second.toString());
         y.set("first-money",s.a.money);y.set("second-money",s.b.money);
         y.set("first-balance-before",economy.balance(s.first));y.set("second-balance-before",economy.balance(s.second));
         y.set("first-before",Arrays.asList(cloneContents(a.getInventory().getStorageContents())));
@@ -367,7 +370,7 @@ public final class SecureTradeManager implements Listener {
             var root=folder;
             for(int depth=0;root!=null&&depth<5;depth++,root=root.getParent()){
                 var dir=root.resolve(layout);
-                if(java.nio.file.Files.isDirectory(dir))return dir.resolve(id+".dat");
+                var candidate=dir.resolve(id+".dat");if(java.nio.file.Files.isRegularFile(candidate))return candidate;
             }
         }
         throw new java.io.IOException("Dossier de sauvegarde joueur introuvable");
@@ -414,32 +417,49 @@ public final class SecureTradeManager implements Listener {
         verifyReceipt(UUID.fromString(y.getString("first")),tradeId);
         verifyReceipt(UUID.fromString(y.getString("second")),tradeId);
         archiveJournal(file);
-        economy.clearTradeCommit(tradeId);
+        if(!economy.clearTradeCommit(tradeId))throw new java.io.IOException("Marqueur de transaction non effacé");
         for(String side:List.of("first","second")){
             Player p=Bukkit.getPlayer(UUID.fromString(y.getString(side)));
             if(p!=null){p.getPersistentDataContainer().remove(receipt(tradeId));p.saveData();}
         }
     }
-    @EventHandler(priority=org.bukkit.event.EventPriority.LOWEST)
-    public void recoverTrade(org.bukkit.event.player.PlayerJoinEvent event){
-        Player p=event.getPlayer();
-        var dir=plugin.getDataFolder().toPath().resolve("trade-journal");
-        if(!java.nio.file.Files.isDirectory(dir))return;
-        try(var files=java.nio.file.Files.newDirectoryStream(dir,"*.yml")){
-            for(var file:files){
-                String tradeId=file.getFileName().toString().replace(".yml","");
-                if(!economy.hasTradeCommit(tradeId))continue;
-                var y=new org.bukkit.configuration.file.YamlConfiguration();y.load(file.toFile());
-                String playerId=p.getUniqueId().toString();
-                String side=playerId.equals(y.getString("first"))?"first":playerId.equals(y.getString("second"))?"second":null;
-                if(side==null)continue;
-                try{deliver(file,y,side,p);finishJournal(file,y);}
-                catch(Exception ex){
-                    plugin.getLogger().severe("Échange "+tradeId+" non récupéré pour "+p.getName()+": "+ex.getMessage());
-                    p.kickPlayer("Échange interrompu à vérifier par un admin : "+tradeId);return;
+    private record Pending(java.nio.file.Path file,boolean trade,org.bukkit.configuration.file.YamlConfiguration data,long sequence){}
+    boolean recoverAuthenticated(Player p){
+        String player=p.getUniqueId().toString();
+        List<Pending> work=new ArrayList<>();
+        try{
+            for(boolean trade:List.of(true,false)){
+                var dir=plugin.getDataFolder().toPath().resolve(trade?"trade-journal":"commerce-journal");
+                for(String id:economy.pendingIds(trade)){
+                    var participants=economy.pendingParticipants(id);
+                    if(!participants.isEmpty()&&!participants.contains(player))continue;
+                    if(!id.matches("[0-9a-fA-F-]{36}"))throw new java.io.IOException("Identifiant de transaction invalide");
+                    var file=dir.resolve(id+".yml");
+                    if(!java.nio.file.Files.isRegularFile(file)){
+                        var archived=dir.resolve("completed").resolve(id+".yml");
+                        if(java.nio.file.Files.isRegularFile(archived)){
+                            if(!(trade?economy.clearTradeCommit(id):economy.clearCommerceCommit(id)))throw new java.io.IOException("Archivage non réconcilié");
+                            continue;
+                        }
+                        throw new java.io.IOException("Journal manquant: "+id);
+                    }
+                    var y=new org.bukkit.configuration.file.YamlConfiguration();y.load(file.toFile());
+                    boolean involved=trade?(player.equals(y.getString("first"))||player.equals(y.getString("second"))):player.equals(y.getString("player"));
+                    if(!involved){if(!participants.isEmpty())throw new java.io.IOException("Participants incohérents");continue;}
+                    work.add(new Pending(file,trade,y,y.getLong("sequence",java.nio.file.Files.getLastModifiedTime(file).toMillis())));
                 }
             }
-        }catch(Exception ex){plugin.getLogger().severe("Lecture des journaux d'échange impossible : "+ex.getMessage());p.kickPlayer("Récupération des échanges indisponible. Contacte un admin.");}
+            work.sort(Comparator.comparingLong(Pending::sequence).thenComparing(x->x.file().toString()));
+            for(Pending task:work){
+                var y=task.data();
+                if(task.trade()){
+                    deliver(task.file(),y,player.equals(y.getString("first"))?"first":"second",p);
+                    finishJournal(task.file(),y);
+                }else{deliver(task.file(),y,"player",p);finishCommerce(task.file(),p);}
+            }
+            if(economy.hasPending(p.getUniqueId()))return false;
+            pendingBlocked.remove(p.getUniqueId());return true;
+        }catch(Exception ex){plugin.getLogger().severe("Reprise pour "+p.getUniqueId()+": "+ex.getMessage());return false;}
     }
     boolean commerce(Player p,ItemStack[] after,double delta,UUID seller,double sellerCredit,String auctionId,Map<String,Object> listing,boolean remove,String type){
         return inventoryTransaction(p,after,tx->economy.commitCommerce(tx,p.getUniqueId(),delta,seller,sellerCredit,auctionId,listing,remove,type));
@@ -451,15 +471,15 @@ public final class SecureTradeManager implements Listener {
     }
     boolean chestTransfer(Player p,ItemStack[] after,String id,ItemStack[] beforeChest,ItemStack[] afterChest){
         if(!conserves(p.getInventory().getStorageContents(),beforeChest,after,afterChest)){msg(p,"Transfert refusé : conservation des objets invalide.");return false;}
-        return inventoryTransaction(p,after,tx->economy.commitChest(tx,id,beforeChest,afterChest));
+        return inventoryTransaction(p,after,tx->economy.commitChest(tx,p.getUniqueId(),id,beforeChest,afterChest));
     }
     private boolean inventoryTransaction(Player p,ItemStack[] after,java.util.function.Predicate<String> commit){
-        if(!economy.isEconomyPlayer(p))return false;
+        if(!economy.isEconomyPlayer(p)||pendingBlocked.contains(p.getUniqueId()))return false;
         String tx=UUID.randomUUID().toString();
         var dir=plugin.getDataFolder().toPath().resolve("commerce-journal");
         var file=dir.resolve(tx+".yml");
         var y=new org.bukkit.configuration.file.YamlConfiguration();
-        y.set("player",p.getUniqueId().toString());
+        y.set("sequence",nextSequence());y.set("player",p.getUniqueId().toString());
         y.set("player-before",Arrays.asList(cloneContents(p.getInventory().getStorageContents())));
         y.set("player-after",Arrays.asList(cloneContents(after)));
         try{java.nio.file.Files.createDirectories(dir);writeJournal(file,y);}
@@ -469,27 +489,13 @@ public final class SecureTradeManager implements Listener {
             return false;
         }
         try{deliver(file,y,"player",p);finishCommerce(file,p);return true;}
-        catch(Exception ex){plugin.getLogger().severe("Commerce "+tx+" à récupérer : "+ex.getMessage());p.kickPlayer("Transaction interrompue. Reconnecte-toi.");return false;}
+        catch(Exception ex){pendingBlocked.add(p.getUniqueId());plugin.getLogger().severe("Commerce "+tx+" à récupérer : "+ex.getMessage());p.kickPlayer("Transaction interrompue. Reconnecte-toi.");return false;}
     }
     private void finishCommerce(java.nio.file.Path file,Player p)throws java.io.IOException{
         String tx=file.getFileName().toString().replace(".yml","");
         verifyReceipt(p.getUniqueId(),tx);
-        archiveJournal(file);economy.clearCommerceCommit(tx);
+        archiveJournal(file);if(!economy.clearCommerceCommit(tx))throw new java.io.IOException("Marqueur de transaction non effacé");
         p.getPersistentDataContainer().remove(receipt(tx));p.saveData();
-    }
-    @EventHandler(priority=org.bukkit.event.EventPriority.LOWEST)
-    public void recoverCommerce(org.bukkit.event.player.PlayerJoinEvent event){
-        Player p=event.getPlayer();var dir=plugin.getDataFolder().toPath().resolve("commerce-journal");
-        if(!java.nio.file.Files.isDirectory(dir))return;
-        try(var files=java.nio.file.Files.newDirectoryStream(dir,"*.yml")){
-            for(var file:files){
-                String tx=file.getFileName().toString().replace(".yml","");
-                if(!economy.commerceCommitted(tx))continue;
-                var y=new org.bukkit.configuration.file.YamlConfiguration();y.load(file.toFile());
-                if(!p.getUniqueId().toString().equals(y.getString("player")))continue;
-                deliver(file,y,"player",p);finishCommerce(file,p);
-            }
-        }catch(Exception ex){plugin.getLogger().severe("Commerce non récupéré: "+ex.getMessage());p.kickPlayer("Transaction à vérifier par un administrateur.");}
     }
     private void complete(Session s){
         Player a=Bukkit.getPlayer(s.first),b=Bukkit.getPlayer(s.second);
@@ -511,7 +517,7 @@ public final class SecureTradeManager implements Listener {
             deliver(file,y,"first",a);deliver(file,y,"second",b);finishJournal(file,y);
         }catch(Exception ex){
             plugin.getLogger().severe("Échange "+s.id+" à vérifier avec trade-journal et trade-commits: "+ex.getMessage());
-            closeViews(s);a.kickPlayer("Échange interrompu : "+s.id);b.kickPlayer("Échange interrompu : "+s.id);return;
+            pendingBlocked.add(s.first);pendingBlocked.add(s.second);closeViews(s);a.kickPlayer("Échange interrompu : "+s.id);b.kickPlayer("Échange interrompu : "+s.id);return;
         }
         closeViews(s);
         msg(a,"Échange terminé avec "+b.getName()+".");
