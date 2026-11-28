@@ -44,6 +44,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -320,12 +321,12 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         for(int i=0;i<54;i++){Object v=list.get(i);if(v!=null&&!(v instanceof ItemStack))throw new IllegalStateException("Objet de coffre invalide");result[i]=v==null?null:((ItemStack)v).clone();}
         return result;
     }
-    boolean commitChest(String tx,String id,ItemStack[] expected,ItemStack[] after){
+    boolean commitChest(String tx,UUID player,String id,ItemStack[] expected,ItemStack[] after){
         if(commerceCommitted(tx)||!java.util.Arrays.equals(chestItems(id),expected)||after.length!=54)return false;
         String path="clan-chests."+id+".items";
-        data.set(path,java.util.Arrays.asList(after));data.set("commerce-commits."+tx,true);
+        data.set(path,java.util.Arrays.asList(after));data.set("commerce-commits."+tx,true);data.set("pending-participants."+tx,List.of(player.toString()));
         if(saveData())return true;
-        data.set(path,java.util.Arrays.asList(expected));data.set("commerce-commits."+tx,null);return false;
+        data.set(path,java.util.Arrays.asList(expected));data.set("commerce-commits."+tx,null);data.set("pending-participants."+tx,null);return false;
     }
     boolean upgradeChest(String id,UUID player,int level,double cost){
         String path="clan-chests."+id+".level";
@@ -346,10 +347,10 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         setLedgerAmount("balances."+key(second),nextB);
         appendTransaction("TRADE",first,second,firstPays);
         appendTransaction("TRADE",second,first,secondPays);
-        data.set("trade-commits."+tradeId,true);
+        data.set("trade-commits."+tradeId,true);data.set("pending-participants."+tradeId,List.of(first.toString(),second.toString()));
         if(saveData())return true;
         setLedgerAmount("balances."+key(first),a);setLedgerAmount("balances."+key(second),b);
-        data.set("transactions",history);data.set("trade-commits."+tradeId,null);
+        data.set("transactions",history);data.set("trade-commits."+tradeId,null);data.set("pending-participants."+tradeId,null);
         return false;
     }
     boolean migrateAuctions(org.bukkit.configuration.ConfigurationSection legacy){
@@ -365,7 +366,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     org.bukkit.configuration.ConfigurationSection auctions(){return data.getConfigurationSection("auctions");}
     org.bukkit.configuration.ConfigurationSection auctionEntry(String id){return data.getConfigurationSection("auctions."+id);}
     boolean commerceCommitted(String id){return data.getBoolean("commerce-commits."+id);}
-    void clearCommerceCommit(String id){data.set("commerce-commits."+id,null);saveData();}
+    boolean clearCommerceCommit(String id){return clearPending("commerce-commits",id);}
     boolean commitCommerce(String tx,UUID player,double delta,UUID seller,double sellerCredit,String auctionId,Map<String,Object> listing,boolean remove,String type){
         if(commerceCommitted(tx)||!Double.isFinite(delta)||!Double.isFinite(sellerCredit)||sellerCredit<0)return false;
         double before=balance(player),after,oldSeller=seller==null?0:balance(seller),newSeller;
@@ -381,17 +382,27 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         if(path!=null){data.set(path,null);if(!remove)data.createSection(path,listing);}
         UUID system=new UUID(0L,0L);
         if(delta!=0)appendTransaction(type,delta<0?player:system,delta<0?(seller==null?system:seller):player,Math.abs(delta));
-        data.set("commerce-commits."+tx,true);
+        data.set("commerce-commits."+tx,true);data.set("pending-participants."+tx,List.of(player.toString()));
         if(saveData())return true;
         setLedgerAmount("balances."+key(player),before);
         if(seller!=null)setLedgerAmount("balances."+key(seller),oldSeller);
         if(path!=null){data.set(path,null);if(oldListing!=null)data.createSection(path,oldListing);}
-        data.set("transactions",history);data.set("commerce-commits."+tx,null);return false;
+        data.set("transactions",history);data.set("commerce-commits."+tx,null);data.set("pending-participants."+tx,null);return false;
     }
     boolean hasTradeCommit(String tradeId){return data.getBoolean("trade-commits."+tradeId,false);}
-    void clearTradeCommit(String tradeId){
-        data.set("trade-commits."+tradeId,null);saveData();
+    boolean clearTradeCommit(String tradeId){return clearPending("trade-commits",tradeId);}
+    private boolean clearPending(String group,String id){
+        String path=group+"."+id,participants="pending-participants."+id;
+        Object before=data.get(path),owners=data.get(participants);
+        data.set(path,null);data.set(participants,null);
+        if(saveData())return true;
+        data.set(path,before);data.set(participants,owners);return false;
     }
+    Set<String> pendingIds(boolean trade){var section=data.getConfigurationSection(trade?"trade-commits":"commerce-commits");return section==null?Set.of():new java.util.HashSet<>(section.getKeys(false));}
+    List<String> pendingParticipants(String tx){return data.getStringList("pending-participants."+tx);}
+    boolean hasPending(UUID player){var section=data.getConfigurationSection("pending-participants");if(section==null)return false;return section.getKeys(false).stream().anyMatch(tx->pendingParticipants(tx).contains(player.toString()));}
+    boolean recoverAuthenticated(Player player){return features==null||features.recoverAuthenticated(player);}
+    boolean authenticatedPlayer(Player player){return player!=null&&player.isOnline()&&auth!=null&&auth.isAuthenticated(player)&&!hasPending(player.getUniqueId());}
     void recordTransaction(String type, UUID from, UUID to, double amount) {
         appendTransaction(type,from,to,amount);saveData();
     }
@@ -433,6 +444,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
+        if(sender instanceof Player p&&!name.equals("login")&&!name.equals("register")&&!authenticatedPlayer(p)){reply(sender,"Authentification ou récupération requise.");return true;}
         if (getConfig().getBoolean("network.auth-only", false) && !name.equals("register") && !name.equals("login")) {
             reply(sender, "Le lobby sert uniquement à l’authentification. Connecte-toi pour rejoindre le SMP.");
             return true;
@@ -749,7 +761,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     public long lotteryEndsAt(){return data.getLong("lottery.ends-at",0L);}
     private boolean isLpcAdminSender(CommandSender sender){return sender.isOp()||sender.hasPermission("larpers.admin");}
     public boolean isLpcAdmin(Player player){return isLpcAdminSender(player);}
-    boolean isEconomyPlayer(Player player){return player.isOnline()&&!player.isDead()&&auth!=null&&auth.isAuthenticated(player)&&!getConfig().getBoolean("network.auth-only",false)&&player.getGameMode()==org.bukkit.GameMode.SURVIVAL;}
+    boolean isEconomyPlayer(Player player){return authenticatedPlayer(player)&&!player.isDead()&&!getConfig().getBoolean("network.auth-only",false)&&player.getGameMode()==org.bukkit.GameMode.SURVIVAL;}
 
     private org.bukkit.scheduler.BukkitTask lotteryTimer;
 
