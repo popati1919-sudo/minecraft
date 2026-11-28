@@ -40,13 +40,9 @@ public final class SecureTradeManager implements Listener {
     private long lastSequence=0;
     private long nextSequence(){return lastSequence=Math.max(System.currentTimeMillis(),lastSequence+1);}
     private final Set<UUID> pendingBlocked=new HashSet<>();
-    private final Map<UUID,Long> lastTransaction=new HashMap<>();
-    private int lastTransactionTick=Integer.MIN_VALUE;
+    private final TransactionBudget budget=new TransactionBudget();
     private boolean transactionBudget(Player... players){
-        int tick=Bukkit.getCurrentTick();long now=System.nanoTime();
-        if(lastTransactionTick==tick)return false;
-        for(Player p:players)if(now-lastTransaction.getOrDefault(p.getUniqueId(),now-250_000_000L)<250_000_000L)return false;
-        lastTransactionTick=tick;for(Player p:players)lastTransaction.put(p.getUniqueId(),now);return true;
+        return budget.acquire(Bukkit.getCurrentTick(),System.nanoTime(),Arrays.stream(players).map(Player::getUniqueId).toArray(UUID[]::new));
     }
     private static final class TradeHolder implements org.bukkit.inventory.InventoryHolder {
         Inventory inventory;
@@ -561,7 +557,7 @@ public final class SecureTradeManager implements Listener {
     }
     void shutdown(){for(Session s:new HashSet<>(sessions.values()))cancel(s,"arrêt du serveur");}
     @EventHandler public void onQuit(PlayerQuitEvent e) {
-        lastTransaction.remove(e.getPlayer().getUniqueId());
+        budget.remove(e.getPlayer().getUniqueId());
         UUID id=e.getPlayer().getUniqueId();
         invitations.remove(id);
         Session s=session(id);
