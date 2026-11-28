@@ -3,8 +3,8 @@
 Base : 948bd231cd9d9d17295be2144d5a52f503f27bc2. Le workflow Build Larry SMP 46091999613 est réussi. Audit statique, aucun exploit reproduit ni test de panne en jeu. Critique désigne un risque potentiel d'identité, de données ou d'intégrité économique; haute désigne un défaut important ou conditionnel. Les points ne sont pas 40 exploits confirmés.
 
 ## Authentification
-1. Critique — Velocity online-mode=false : les identités Java ne sont pas vérifiées par Mojang dans ce mode mixte. Concevoir une politique premium/crack explicite. (network-package.yml:194)
-2. Critique — réservation initiale d'un pseudo non vérifié dans ce mode, y compris un pseudo premium. Ne pas assimiler l'identité offline à une identité premium. (LarpersAuth:213-218,251-255)
+1. Contrainte volontaire (pas un bug) — Larry SMP doit accepter Java premium, Java crack, Bedrock et Minecraft Education. Ne pas imposer online-mode=true globalement ni supprimer l'accès crack. Vérifier les quatre parcours de connexion avant toute modification. (network-package.yml:194)
+2. Critique — protéger les identités et les comptes dans ce mode mixte : distinguer les identités premium vérifiées, les comptes Java offline avec mot de passe, et les identités Bedrock/Education validées par les passerelles. Empêcher l'usurpation de pseudo et préserver les comptes existants sans supprimer de catégorie de joueurs. (LarpersAuth:213-218,251-255)
 3. Critique — disparition de auth.yml traitée comme base vide. Distinguer premier démarrage d'une perte de fichier. (105-111)
 4. Haute — sessions existantes conservées lorsque accountsReadable=false. Définir comportement fail closed. (182-200)
 5. Haute — callback automatique différé utilise mustReRegister capturé à l'arrivée; vérifier révocation et session au moment de l'exécution. (141-171)
