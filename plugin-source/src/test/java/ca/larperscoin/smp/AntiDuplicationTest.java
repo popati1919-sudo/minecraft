@@ -52,8 +52,23 @@ public final class AntiDuplicationTest {
         check(!AntiDuplication.conserves(before,missing,Stack::count,similar),"reject missing item");
         check(!AntiDuplication.conserves(before,changed,Stack::count,similar),"reject changed metadata");
     }
+    private static void loadBudgetTests(){
+        var budget=new TransactionBudget();
+        var players=new java.util.UUID[100];
+        for(int i=0;i<100;i++)players[i]=new java.util.UUID(0,i+1);
+        for(int tick=0;tick<100;tick++){
+            long time=tick*50_000_000L;
+            int accepted=0;
+            for(var player:players)if(budget.acquire(tick,time,player))accepted++;
+            check(accepted==1,"one disk-intensive transfer per tick under 100 simultaneous requests");
+        }
+        var pairBudget=new TransactionBudget();
+        check(pairBudget.acquire(0,0,players[0],players[1]),"trade consumes shared budget");
+        check(!pairBudget.acquire(1,50_000_000L,players[1]),"trade participants have cooldown");
+        check(pairBudget.acquire(5,250_000_000L,players[1]),"cooldown expires");
+    }
     public static void main(String[] args)throws Exception{
-        receiptTests();recipeTests();itemTests();
+        receiptTests();recipeTests();itemTests();loadBudgetTests();
         check(AntiDuplication.units(0.1+0.2)==3000,"floating point rounding");
         check(AntiDuplication.units(AntiDuplication.add(1.0001,-0.0001))==10000,"exact 4 decimal debit");
         reject(()->AntiDuplication.add(0,-0.0001),"negative balances");
