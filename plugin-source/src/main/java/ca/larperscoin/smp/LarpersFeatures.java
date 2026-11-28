@@ -915,7 +915,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
     }
 
-    private static final int[] SKILL_SLOTS={10,11,12,13,14,15,19,20,21,22,23,24};
+    private static final int[] SKILL_SLOTS={19,37,23,25,21,30,39,48,34,28,32,41};
     private static final String[] CLAN_OBJECTIVES={"blocks","kills","crops","fish","mining","wood","pvp"};
     private static final long[] CLAN_GOALS={1000,200,500,100,500,500,20};
     private static final String[] CLAN_GOAL_NAMES={"Blocs naturels","Créatures","Cultures mûres","Poissons","Blocs minés","Bûches","Kills PvP admissibles"};
@@ -947,6 +947,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         Inventory inv=menu(54,"Larry | Compétences");
         var holder=(LarryMenuHolder)inv.getHolder();holder.editorCategory=clanBankId(clan);
         inv.setItem(4,item(Material.NETHER_STAR,clanDisplay(clan),"Points disponibles : "+skillPoints(clan),"1 point par niveau de compétence"));
+        inv.setItem(10,item(Material.YELLOW_STAINED_GLASS_PANE,"Économie et stockage"));
+        inv.setItem(12,item(Material.GREEN_STAINED_GLASS_PANE,"Ressources"));
+        inv.setItem(14,item(Material.PURPLE_STAINED_GLASS_PANE,"Social"));
+        inv.setItem(16,item(Material.RED_STAINED_GLASS_PANE,"Combat et quêtes"));
         var skills=ClanSkills.Skill.values();
         for(int i=0;i<skills.length;i++){
             var skill=skills[i];int rank=skillRank(clan,skill);
