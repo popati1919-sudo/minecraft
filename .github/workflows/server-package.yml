@@ -156,10 +156,26 @@ jobs:
           eula=false
           EOF
           mkdir -p "$ROOT/config"
-          echo "-Xmx4G" > "$ROOT/larry-heap.args"
+          echo "-Xmx10G" > "$ROOT/larry-heap.args"
           cp assets/server-icon.png "$ROOT/server-icon.png"
+          cat > "$ROOT/config/paper-global.yml" <<'EOF'
+          chunk-loading-basic:
+            player-max-chunk-generate-rate: 8.0
+            player-max-chunk-load-rate: 40.0
+            player-max-chunk-send-rate: 40.0
+          player-auto-save:
+            max-per-tick: 10
+          misc:
+            max-joins-per-tick: 3
+          EOF
           cat > "$ROOT/config/paper-world-defaults.yml" <<'EOF'
           _version: 31
+          chunks:
+            max-auto-save-chunks-per-tick: 12
+            delay-chunk-unloads-by: 5s
+            prevent-moving-into-unloaded-chunks: true
+          environment:
+            optimize-explosions: true
           anticheat:
             anti-xray:
               enabled: true
@@ -211,15 +227,15 @@ jobs:
           gamemode=survival
           difficulty=normal
           hardcore=false
-          max-players=30
+          max-players=100
           online-mode=false
           enforce-secure-profile=false
           pvp=true
           server-port=25565
           server-ip=
           motd=Bienvenue sur Larry SMP!
-          view-distance=6
-          simulation-distance=4
+          view-distance=5
+          simulation-distance=3
           network-compression-threshold=512
           spawn-protection=0
           allow-flight=false
