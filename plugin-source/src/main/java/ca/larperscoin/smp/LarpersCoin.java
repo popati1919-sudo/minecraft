@@ -371,7 +371,14 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     org.bukkit.configuration.ConfigurationSection auctionEntry(String id){return data.getConfigurationSection("auctions."+id);}
     boolean commerceCommitted(String id){return data.getBoolean("commerce-commits."+id);}
     boolean clearCommerceCommit(String id){return clearPending("commerce-commits",id);}
+    long lastShopPurchase(String key){return data.getLong("market-last-purchase."+key,0L);}
     boolean commitCommerce(String tx,UUID player,double delta,UUID seller,double sellerCredit,String auctionId,Map<String,Object> listing,boolean remove,String type){
+        return commitCommerce(tx,player,delta,seller,sellerCredit,auctionId,listing,remove,type,null);
+    }
+    boolean commitCommerce(String tx,UUID player,double delta,UUID seller,double sellerCredit,String auctionId,Map<String,Object> listing,boolean remove,String type,String purchasedKey){
+        if(purchasedKey!=null&&(!"SHOP_BUY".equals(type)||delta>=0||!purchasedKey.matches("[a-z0-9_]+")))return false;
+        String purchasePath=purchasedKey==null?null:"market-last-purchase."+purchasedKey;
+        Object previousPurchase=purchasePath==null?null:data.get(purchasePath);
         if(commerceCommitted(tx)||!Double.isFinite(delta)||!Double.isFinite(sellerCredit)||sellerCredit<0)return false;
         double before=balance(player),after,oldSeller=seller==null?0:balance(seller),newSeller;
         try{after=AntiDuplication.add(before,delta);newSeller=AntiDuplication.add(oldSeller,sellerCredit);}catch(ArithmeticException|IllegalArgumentException ex){return false;}
@@ -387,7 +394,9 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         UUID system=new UUID(0L,0L);
         if(delta!=0)appendTransaction(type,delta<0?player:system,delta<0?(seller==null?system:seller):player,Math.abs(delta));
         data.set("commerce-commits."+tx,true);data.set("pending-participants."+tx,List.of(player.toString()));
+        if(purchasePath!=null)data.set(purchasePath,System.currentTimeMillis());
         if(saveData())return true;
+        if(purchasePath!=null)data.set(purchasePath,previousPurchase);
         setLedgerAmount("balances."+key(player),before);
         if(seller!=null)setLedgerAmount("balances."+key(seller),oldSeller);
         if(path!=null){data.set(path,null);if(oldListing!=null)data.createSection(path,oldListing);}
