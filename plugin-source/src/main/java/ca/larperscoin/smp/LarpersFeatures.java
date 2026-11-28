@@ -662,6 +662,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private List<String> adminGuidePages(){
         return List.of(
             "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/rank Alex : choisir son grade\n\nUtilise ces outils uniquement pour administrer.",
+            "§2Placement boutique§r\n\n/admin market move diamond 1 Minerais\n\nPosition 1 = premier article. 36 articles par page.",
             "§2Marché dynamique§r\n\n/admin market : état\n/admin market increase 1 : hausse de 1 % après 6 h sans achat.\n\n0 désactive la hausse.\nTaux actuel : "+formatShopPrice(idleIncreaseRate())+" %",
             "§2Économie§r\n\n/eco give Alex 100\nAjoute 100 Larry.\n/eco take Alex 100\nRetire 100 Larry.\n/eco set Alex 0\nFixe son solde.\n/history Alex : historique.",
             "§2Boutique et primes§r\n\n/shop : boutique\n/sell all : vendre avec confirmation\n/ah : hôtel des ventes\n/bounty : primes cumulées, sans expiration.\n\nVente et achat : min. 0,01.",
@@ -685,6 +686,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return MarketPolicy.validIdleRate(rate)?rate:1.0;
     }
     private boolean adminMarketCommand(CommandSender sender,String[] args){
+        if(args.length>=2 && args[1].equalsIgnoreCase("move"))return moveShopItem(sender,args);
         if(args.length==1){msg(sender,"Marché : hausse après 6 h sans achat = "+formatShopPrice(idleIncreaseRate())+" %. /admin market increase <0-100>");return true;}
         if(args.length!=3||!args[1].equalsIgnoreCase("increase")){msg(sender,"Usage : /admin market increase <pourcentage>");return true;}
         double rate;
@@ -1589,6 +1591,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private Material shopCategoryIcon(String category) { return AISLE_ICONS.get(AISLES.indexOf(category)); }
 
     private String shopCategoryFor(String key) {
+        String custom=db.getString("shop.category."+key);
+        if(custom!=null && AISLES.contains(custom))return custom;
         Material material = SHOP.get(key);
         if (key.contains("minecart") || key.endsWith("rail") || key.endsWith("_boat") ||
             key.endsWith("_raft") || key.equals("saddle")) return "Transport";
@@ -1626,7 +1630,48 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         p.openInventory(inv);
     }
 
-    private void openShop(Player p,String category,int page){List<String> cats=shopCategories();if(!cats.contains(category)){openShopCategories(p);return;}final String selected=category;List<Map.Entry<String,Material>> entries=SHOP.entrySet().stream().filter(e->shopCategoryFor(e.getKey()).equals(selected)).sorted(Comparator.comparing(e->shopDisplayName(e.getKey()),String.CASE_INSENSITIVE_ORDER)).toList();openShopEntries(p,category,entries,page);}
+    private List<String> orderedShopKeys(String category) {
+        Set<String> keys = new TreeSet<>(Comparator.comparing(this::shopDisplayName,String.CASE_INSENSITIVE_ORDER).thenComparing(Comparator.naturalOrder()));
+        for(String key:SHOP.keySet()) if(shopCategoryFor(key).equals(category)) keys.add(key);
+        List<String> result = new ArrayList<>();
+        for(String key:db.getStringList("shop.order."+category)) if(keys.remove(key)) result.add(key);
+        result.addAll(keys);
+        return result;
+    }
+
+    private void openShop(Player p,String category,int page) {
+        if(!AISLES.contains(category)){openShopCategories(p);return;}
+        var entries=orderedShopKeys(category).stream().map(key->Map.entry(key,SHOP.get(key))).toList();
+        openShopEntries(p,category,entries,page);
+    }
+
+    private boolean moveShopItem(CommandSender sender,String[] args) {
+        if(args.length!=4 && args.length!=5){msg(sender,"/admin market move <objet> <position> [catégorie]");return true;}
+        String key=args[2].toLowerCase(Locale.ROOT);
+        if(!SHOP.containsKey(key)){msg(sender,"Objet absent de la boutique.");return true;}
+        String source=shopCategoryFor(key);
+        String target=args.length==4?source:AISLES.stream().filter(c->c.equalsIgnoreCase(args[4])).findFirst().orElse(null);
+        if(target==null){msg(sender,"Catégories : "+String.join(", ",AISLES));return true;}
+        List<String> order=orderedShopKeys(target);
+        order.remove(key);
+        int position;
+        try { position=Integer.parseInt(args[3]); } catch(NumberFormatException ex){position=0;}
+        if(position<1||position>order.size()+1){msg(sender,"Position entre 1 et "+(order.size()+1)+".");return true;}
+        String snapshot=db.saveToString();
+        order.add(position-1,key);
+        db.set("shop.order."+target,order);
+        db.set("shop.category."+key,target);
+        if(!source.equals(target)){
+            List<String> previous=db.getStringList("shop.order."+source);
+            previous.remove(key);
+            db.set("shop.order."+source,previous);
+        }
+        if(!save()){
+            try{db.loadFromString(snapshot);}catch(Exception ex){throw new IllegalStateException(ex);}
+            msg(sender,"Déplacement annulé : sauvegarde impossible.");return true;
+        }
+        msg(sender,key+" déplacé dans "+target+" en position "+position+".");return true;
+    }
     private void openShopSearch(Player p,int page){String q=shopSearch.getOrDefault(p.getUniqueId(),"").toLowerCase(Locale.ROOT).trim();List<Map.Entry<String,Material>> entries=SHOP.entrySet().stream().filter(e->e.getKey().contains(q)||shopDisplayName(e.getKey()).toLowerCase(Locale.ROOT).contains(q)).sorted(Comparator.comparing(e->shopDisplayName(e.getKey()),String.CASE_INSENSITIVE_ORDER)).toList();openShopEntries(p,"__SEARCH__",entries,page);}
     private void openShopEntries(Player p,String category,List<Map.Entry<String,Material>> entries,int page) {
         int pages=Math.max(1,(entries.size()+35)/36);
@@ -1760,7 +1805,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 rules.add(new RecipeEconomy.Rule(output,result.getAmount(),inputs));
             }
             recipeRules=List.copyOf(rules);recipeSaleCaps=RecipeEconomy.ceilings(purchase,recipeRules);recipePricingReady=true;
-            plugin.getLogger().info("Marché anti-arbitrage : "+rules.size()+" recettes contrôlées, "+skipped+" recettes spéciales non modélisées.");
+            plugin.getLogger().fine("Marché anti-arbitrage : "+rules.size()+" recettes contrôlées, "+skipped+" recettes spéciales non modélisées.");
         }catch(RuntimeException ex){recipePricingReady=false;plugin.getLogger().severe("Boutique suspendue : contrôle des recettes impossible : "+ex.getMessage());}
     }
     private boolean reconcileSales(){
