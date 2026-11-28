@@ -52,3 +52,35 @@ Base : 948bd231cd9d9d17295be2144d5a52f503f27bc2. Le workflow Build Larry SMP 460
 
 ## Validation
 Ajouter des tests d'intégration Paper pour identité premium/offline, authentification avant reprise, crash après chaque frontière de commit, journal manquant/corrompu, coffre et permissions, charge et latence des sauvegardes et du dashboard. Les tests unitaires précédents ne couvrent pas ces scénarios. Aucun fichier Java modifié lors de cet audit.
+
+
+## Suivi des correctifs — profil 100 joueurs
+
+Les changements sont implémentés sur main; les validations de compilation ne prouvent pas la résistance aux pannes réelles. Le point 1 est une contrainte et non un défaut.
+
+| Point | État de l'implémentation |
+|---|---|
+| 1 | Mode mixte conservé, vérification du package réseau |
+| 2 | Liaison UUID existante préservée; authentification premium sélective au proxy et protection de la première inscription restent à concevoir/tester |
+| 3–5 | Base manquante ou illisible bloquée, version de révocation revalidée, ticket de transfert associé à la version |
+| 6 | Verrouillage après cinq échecs sauvegardé; compteurs partiels encore en mémoire |
+| 7–8 | tryLock non bloquant, comparaison SHA-256; lectures/écritures disque encore synchrones |
+| 9–10 | Contrôles métier des commandes principales et du modo, dégâts projectiles; vérifier tous les autres exécuteurs et sources indirectes |
+| 11–14 | Participants indexés dans le registre, reprise après login, ordre global, détection de journal manquant et réconciliation archive; anciens journaux sans participants peuvent encore bloquer plus largement |
+| 15 | Recherche du fichier existant; tester la sélection du bon monde avec les layouts réels |
+| 16–17 | Archives terminées/annulées sans commit conservées 90 jours; rollback en cas d'échec de suppression du marqueur |
+| 18–19 | Reçu modo vérifié dans le fichier joueur, récupération après connexion vérifiée et garde des opérations économiques pendantes; tester les interactions avec les plugins tiers |
+| 20 | Persistance du fichier conservée; fsync du répertoire et garanties multiplateformes restent à approfondir |
+| 21–22 | Rollback des mutations de clan si save échoue |
+| 23 | Données vides orphelines encore conservées; nettoyage/migration à prévoir |
+| 24 | Migration refusée si plus de 54 positions; cas des anciens marqueurs à réconcilier |
+| 25–27 | Pile et devis validés, actions de vente différées |
+| 28 | Arbitrages complexes non exhaustifs; tests de recettes spéciales à ajouter |
+| 29–30 | Statistiques du marché séparées, politique de rétention des reçus de récompenses encore à concevoir |
+| 31–35 | Délai HTTP configuré, effacement/suggestions annulables, token non persistant, filtrage des logs sensibles; tester reverse proxy et format des logs tiers |
+| 36–38 | InventoryHolder pour menus Larry, actions de transaction différées et vérification session chat; autres ouvertures de menu à auditer |
+| 39 | Historique blocs et pistons reste à fiabiliser; sauvegarde de progression coalescée pour charge, fenêtre de perte en cas d'arrêt brutal à tester |
+| 40 | Budget d'admission pour limiter les écritures lourdes, cache TAB, réglages Paper; migration complète des I/O économiques hors thread principal reste à réaliser |
+
+### Validation performance
+Voir [PERFORMANCE-100-JOUEURS.md](PERFORMANCE-100-JOUEURS.md). La suite de régression inclut 100 demandeurs de transaction simultanés, mais ce n'est pas un test avec 100 clients Minecraft connectés. Tester les quatre modes de connexion et les scénarios de crash avant mise en production.
