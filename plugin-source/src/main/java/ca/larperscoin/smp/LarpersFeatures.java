@@ -53,6 +53,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private static final class LarryMenuHolder implements InventoryHolder {
         final String title; Inventory inventory; ItemStack[] snapshot; double[] quotes; ItemStack offered; int offeredSlot;
         String editorCategory; List<String> selection; boolean placing; int editorPage; List<String> editorItems;
+        String clanIdentity; int expectedPaid,expectedCapacity; boolean consumed;
         LarryMenuHolder(String title){this.title=title;}
         @Override public Inventory getInventory(){return inventory;}
     }
@@ -173,7 +174,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private boolean staff(CommandSender s) { return s.isOp() || s.hasPermission("larpers.staff") || s.hasPermission("larpers.admin"); }
     private Player player(CommandSender s) { if (s instanceof Player p) return p; msg(s,"Commande réservée aux joueurs."); return null; }
     private String id(Player p) { return p.getUniqueId().toString(); }
-    private String clanOf(UUID u) { return db.getString("clan-members."+u); }
+    private String clanOf(UUID u) { String clan=db.getString("clan-members."+u);return clan!=null&&db.getStringList(clanPath(clan)+".members").contains(u.toString())?clan:null; }
     private String clanPath(String clan) { return "clans."+clan.toLowerCase(Locale.ROOT); }
     private boolean member(Player p) { return clanOf(p.getUniqueId()) != null; }
     private String clanBankId(String clan){return db.getString(clanPath(clan)+".bank-id","legacy-"+clan);}
@@ -278,19 +279,78 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private void openClanMenu(Player p) {
-        Inventory inv=menu(27,"Larry | Clan");
-        inv.setItem(10,item(Material.BOOK,"Informations","/clan info"));
-        inv.setItem(12,item(Material.GOLD_INGOT,"Banque","/clan bank"));
-        inv.setItem(14,item(Material.CHEST,"Coffre partagé","1 emplacement disponible au départ","/clan chest"));
+        Inventory inv=menu(36,"Larry | Clan");
         String own=clanOf(p.getUniqueId());
-        int chestLevel=own==null?1:chestLevel(own);
-        double upgradePrice=250.0*Math.pow(2,(own==null?1:paidChestLevel(own))-1);
-        inv.setItem(15,item(Material.ANVIL,"Améliorer le coffre","Capacité actuelle: "+(chestLevel==1?1:(chestLevel-1)*9)+"/54","Prochaine amélioration: "+upgradePrice+" Larry","Clique pour payer et agrandir"));
-        inv.setItem(16,item(Material.EMERALD,"Classement","/clan top"));
-        inv.setItem(11,item(Material.ENCHANTED_BOOK,"Compétences",own==null?"":skillPoints(own)+" point(s) disponible(s)","/clan skills"));
-        inv.setItem(22,item(Material.BARRIER,"Fermer"));
-        LpcMenuTheme.frame(inv);
+        var holder=(LarryMenuHolder)inv.getHolder();
+        inv.setItem(4,item(Material.WRITTEN_BOOK,"Guide du clan","Clique pour lire toutes les possibilités"));
+        inv.setItem(31,item(Material.BARRIER,"Fermer"));
+        inv.setItem(16,item(Material.EMERALD,"Classement","Voir les clans"));
+        if(own==null){
+            inv.setItem(13,item(Material.PAPER,"Tu n’as pas de clan","/clan create <nom>","/clan join <nom>"));
+        }else{
+            holder.clanIdentity=clanBankId(own);
+            int cap=AntiDuplication.capacity(chestLevel(own));
+            inv.setItem(10,item(Material.BOOK,"Informations",clanDisplay(own),"Niveau "+db.getInt(clanPath(own)+".level",1)));
+            inv.setItem(11,item(Material.ENCHANTED_BOOK,"Compétences",skillPoints(own)+" point(s) disponibles","12 compétences, 5 niveaux"));
+            inv.setItem(12,item(Material.GOLD_INGOT,"Banque",formatShopPrice(clanBank(own))+" Larry","Voir les commandes de banque"));
+            inv.setItem(14,item(Material.CHEST,"Coffre partagé",cap+"/54 places"));
+            inv.setItem(15,item(Material.ANVIL,"Améliorer le coffre",cap==54?"Capacité maximale":"Prochain palier : "+formatShopPrice(chestUpgradePrice(own))+" Larry","Confirmation avant paiement"));
+            inv.setItem(21,item(Material.WRITABLE_BOOK,"Quêtes collectives","Progression et récompense de points"));
+            inv.setItem(23,item(Material.NAME_TAG,"Couleurs du clan","Couleurs disponibles avec Prestige"));
+        }
         p.openInventory(inv);
+    }
+    private void openClanGuide(Player p){
+        ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
+        var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
+        meta.setTitle("Guide du clan");meta.setAuthor("Larry SMP");
+        meta.setPages(List.of(
+            "§2GUIDE DES CLANS§r\n\n/clan ouvre le menu.\nLe livre explique les commandes et les améliorations.\n\n/clan create <nom>\nCrée un clan.\n/clan join <nom>\nAccepte une invitation.",
+            "§2Membres et chef§r\n\n/clan invite Alex\nInvite un joueur.\n/clan leave : quitter.\n/clan role Alex officer\nLe chef nomme un officier.\n/clan transfer Alex\nTransfère la direction.",
+            "§2Informations§r\n\n/clan info : niveau, XP, points et banque.\n/clan top : classement.\n/clan disband confirm\nDissout le clan (chef, banque et coffre vides).",
+            "§2Banque§r\n\n/clan bank : solde.\n/clan bank deposit 100\nDépose 100 Larry.\n/clan bank withdraw 100\nRetire 100 Larry (chef ou officier).\nTrésorier augmente le plafond.",
+            "§2Coffre partagé§r\n\nDans /clan, clique le coffre. Clic gauche sur une pile de ton inventaire pour déposer, sur le coffre pour retirer.\nUn utilisateur à la fois.\n/clan audit : journal.",
+            "§2Améliorer le coffre§r\n\nClique sur l’enclume dans /clan. Le prix et les places sont affichés avant confirmation.\nLe paiement utilise ton solde. Entrepôt ajoute aussi des places. Max. 54.",
+            "§2Compétences§r\n\n/clan > Compétences.\n1 point par niveau gagné. Une quête collective rapporte 2 points.\n12 compétences, 5 rangs. Chaque rang coûte 1 point. Le chef confirme l’achat.",
+            "§2Économie et stockage§r\n\nMarchand : -0,5 point de taxe shop par rang.\nTrésorier : +1 million Larry de plafond.\nEntrepôt : +1 palier de coffre, jusqu’à 54.",
+            "§2Ressources§r\n\nMineur, Bûcheron, Agriculteur, Pêcheur : +10 % XP de clan par rang, sur leurs activités.\nAucun bonus de drops ni duplication d’objets.",
+            "§2Combat et social§r\n\nGuerrier : +10 % XP PvP admissible par rang.\nRecruteur : +5 membres.\nDiplomate : +2 alliances.\nPrestige : +1 couleur.",
+            "§2Quêtes collectives§r\n\nClique le livre des quêtes dans /clan. Les objectifs changent chaque semaine. Le premier objectif terminé rapporte 2 points au clan.\nQuêtes : +1 choix par rang.",
+            "§2Alliances et couleurs§r\n\n/clan allies : liste.\n/clan allies request <clan>\n/clan allies accept <clan>\n/clan allies remove <clan>\nLe chef choisit une couleur dans le menu du clan."
+        ));
+        book.setItemMeta(meta);p.openBook(book);
+    }
+    private boolean clanMenuValid(Player p,LarryMenuHolder holder,String clan){
+        return core.isEconomyPlayer(p)&&clan!=null&&clan.equals(clanOf(p.getUniqueId()))&&Objects.equals(holder.clanIdentity,clanBankId(clan));
+    }
+    private double chestUpgradePrice(String clan){return 250.0*Math.pow(2,paidChestLevel(clan)-1);}
+    private boolean chestBusy(String clan){
+        UUID viewer=clanChestUsers.get(clan);if(viewer==null)return false;
+        Player player=Bukkit.getPlayer(viewer);Inventory inv=clanChests.get(clan);
+        if(player!=null&&inv!=null&&player.getOpenInventory().getTopInventory()==inv)return true;
+        clanChestUsers.remove(clan);clanChests.remove(clan);return false;
+    }
+    private void openChestUpgrade(Player p,String clan){
+        if(!prepareChest(clan)){msg(p,"Coffre indisponible.");return;}
+        int current=chestLevel(clan);
+        if(current>=7){msg(p,"Coffre déjà au maximum (54).");return;}
+        if(chestBusy(clan)){msg(p,"Ferme le coffre avant de l’améliorer.");return;}
+        Inventory inv=menu(27,"Larry | Améliorer coffre");
+        var holder=(LarryMenuHolder)inv.getHolder();holder.clanIdentity=clanBankId(clan);holder.expectedPaid=paidChestLevel(clan);holder.expectedCapacity=current;
+        holder.quotes=new double[]{chestUpgradePrice(clan)};
+        inv.setItem(13,item(Material.CHEST,"Agrandir le coffre",AntiDuplication.capacity(current)+" → "+AntiDuplication.capacity(current+1)+" places","Prix : "+formatShopPrice(holder.quotes[0])+" Larry","Solde : "+formatShopPrice(core.balance(p.getUniqueId()))+" Larry"));
+        inv.setItem(11,item(Material.LIME_CONCRETE,"Confirmer le paiement"));inv.setItem(15,item(Material.RED_CONCRETE,"Annuler"));
+        p.openInventory(inv);
+    }
+    private void confirmChestUpgrade(Player p,String clan,LarryMenuHolder holder){
+        if(!clanMenuValid(p,holder,clan)||holder.consumed)return;
+        holder.consumed=true;
+        if(chestBusy(clan)||paidChestLevel(clan)!=holder.expectedPaid||chestLevel(clan)!=holder.expectedCapacity||chestLevel(clan)>=7||Double.compare(chestUpgradePrice(clan),holder.quotes[0])!=0){
+            msg(p,"Le coffre a changé. Vérifie le nouveau prix.");openClanMenu(p);return;
+        }
+        if(!core.upgradeChest(clanBankId(clan),p.getUniqueId(),holder.expectedPaid,holder.quotes[0]))msg(p,"Paiement annulé : fonds ou sauvegarde insuffisants.");
+        else msg(p,"Coffre amélioré à "+AntiDuplication.capacity(chestLevel(clan))+" places.");
+        openClanMenu(p);
     }
     private void openQuestMenu(Player p) {
         Inventory inv=menu(27,"Larry | Quêtes");
@@ -750,9 +810,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private boolean clan(CommandSender s,String[] a) {
         Player p=player(s); if(p==null)return true;
         String own=clanOf(p.getUniqueId());
-        if(a.length==0){if(own==null){msg(p,"Tu n’as pas encore de clan. Utilise /clan create <nom> pour en créer un, /clan join <nom> pour rejoindre une invitation ou /clan top pour voir le classement.");return true;}openClanMenu(p);return true;}
+        if(a.length==0){openClanMenu(p);return true;}
         String sub=a[0].toLowerCase(Locale.ROOT);
         switch(sub) {
+            case "help" -> {openClanGuide(p);return true;}
             case "create" -> {
                 if(a.length<2||!a[1].matches("[A-Za-z0-9_]{3,16}")){msg(p,"Nom: 3 à 16 caractères alphanumériques.");return true;}
                 if(own!=null){msg(p,"Tu es déjà dans un clan.");return true;}
@@ -803,7 +864,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             case "disband" -> {
                 if(own==null||!id(p).equals(db.getString(clanPath(own)+".owner"))){msg(p,"Seul le chef peut dissoudre le clan.");return true;}
                 if(a.length!=2||!a[1].equalsIgnoreCase("confirm")){msg(p,"Action irréversible: /clan disband confirm.");return true;}
-                if(clanChestUsers.containsKey(own)){msg(p,"Ferme d'abord le coffre du clan avant de le dissoudre.");return true;}
+                if(chestBusy(own)){msg(p,"Ferme d'abord le coffre du clan avant de le dissoudre.");return true;}
                 String path=clanPath(own);
                 if(clanBank(own)>0){msg(p,"Vide la banque avant la dissolution.");return true;}
                 if(!prepareChest(own)||Arrays.stream(core.chestItems(clanBankId(own))).anyMatch(x->x!=null&&!x.getType().isAir())){msg(p,"Vide le coffre avant la dissolution.");return true;}
@@ -860,15 +921,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(own==null){msg(p,"Tu n'as pas de clan.");return true;}
                 if(!db.getStringList(clanPath(own)+".members").contains(id(p))){msg(p,"Accès réservé aux membres.");return true;}
                 if(!prepareChest(own)){msg(p,"Coffre indisponible; contacte un admin.");return true;}
-                if(a.length>1&&a[1].equalsIgnoreCase("upgrade")){
-                    if(clanChestUsers.containsKey(own)){msg(p,"Ferme le coffre avant de l'améliorer.");return true;}
-                    int level=paidChestLevel(own);if(chestLevel(own)>=7){msg(p,"Coffre déjà au maximum (54).");return true;}
-                    double price=250*Math.pow(2,level-1);
-                    if(!core.upgradeChest(clanBankId(own),p.getUniqueId(),level,price)){msg(p,"Amélioration annulée : fonds ou sauvegarde insuffisants.");return true;}
-                    msg(p,"Coffre amélioré à "+AntiDuplication.capacity(chestLevel(own))+" emplacements.");return true;
-                }
-                UUID user=clanChestUsers.get(own);
-                if(user!=null&&!user.equals(p.getUniqueId())&&Bukkit.getPlayer(user)!=null){msg(p,"Coffre déjà utilisé.");return true;}
+                if(a.length>1&&a[1].equalsIgnoreCase("upgrade")){openChestUpgrade(p,own);return true;}
+                if(chestBusy(own)&&!p.getUniqueId().equals(clanChestUsers.get(own))){msg(p,"Coffre déjà utilisé.");return true;}
                 p.closeInventory();
                 ClanChestHolder holder=new ClanChestHolder(own,p.getUniqueId());
                 holder.inventory=Bukkit.createInventory(holder,54,"Coffre clan: "+own);
@@ -945,7 +999,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     private void openClanSkills(Player p,String clan){
         Inventory inv=menu(54,"Larry | Compétences");
-        var holder=(LarryMenuHolder)inv.getHolder();holder.editorCategory=clanBankId(clan);
+        var holder=(LarryMenuHolder)inv.getHolder();holder.clanIdentity=clanBankId(clan);
         inv.setItem(4,item(Material.NETHER_STAR,clanDisplay(clan),"Points disponibles : "+skillPoints(clan),"1 point par niveau de compétence"));
         inv.setItem(10,item(Material.YELLOW_STAINED_GLASS_PANE,"Économie et stockage"));
         inv.setItem(12,item(Material.GREEN_STAINED_GLASS_PANE,"Ressources"));
@@ -957,12 +1011,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             inv.setItem(SKILL_SLOTS[i],item(Material.valueOf(skill.material),skill.label+" "+rank+"/5",skillBenefit(skill,rank),rank<5?"Suivant : "+skillBenefit(skill,rank+1):"Niveau maximum",rank<5?"Coût : 1 point • chef uniquement":"Terminé"));
         }
         inv.setItem(40,item(Material.BOOK,"Quêtes collectives","Clique pour voir les objectifs hebdomadaires","+2 points, une fois par semaine"));
+        inv.setItem(53,item(Material.NAME_TAG,"Couleurs du clan","Choisir une couleur débloquée"));
         inv.setItem(45,item(Material.ARROW,"Retour"));inv.setItem(49,item(Material.BARRIER,"Fermer"));
         LpcMenuTheme.frame(inv);p.openInventory(inv);
     }
     private void openSkillConfirm(Player p,String clan,ClanSkills.Skill skill){
         Inventory inv=menu(27,"Larry | Confirmer compétence");
-        var holder=(LarryMenuHolder)inv.getHolder();holder.editorCategory=clanBankId(clan);holder.editorItems=List.of(skill.id,Integer.toString(skillRank(clan,skill)));
+        var holder=(LarryMenuHolder)inv.getHolder();holder.clanIdentity=clanBankId(clan);holder.editorItems=List.of(skill.id,Integer.toString(skillRank(clan,skill)));
         inv.setItem(13,item(Material.valueOf(skill.material),skill.label,skillBenefit(skill,Math.min(5,skillRank(clan,skill)+1)),"Coût : 1 point"));
         inv.setItem(11,item(Material.LIME_CONCRETE,"Confirmer"));inv.setItem(15,item(Material.RED_CONCRETE,"Annuler"));
         LpcMenuTheme.frame(inv);p.openInventory(inv);
@@ -971,14 +1026,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         if(clan==null){msg(p,"Tu n’as pas de clan.");return true;}
         boolean leader=id(p).equals(db.getString(clanPath(clan)+".owner"));
         if(args.length==1){openClanSkills(p,clan);return true;}
-        if(args[1].equalsIgnoreCase("quests")){showClanQuests(p,clan);return true;}
+        if(args[1].equalsIgnoreCase("quests")){openClanQuests(p,clan);return true;}
         if(args[1].equalsIgnoreCase("color")){
             if(!leader){msg(p,"Chef uniquement.");return true;}
+            if(args.length==2){openClanColors(p,clan);return true;}
             if(args.length!=3){msg(p,"/clan skills color <0-"+skillRank(clan,ClanSkills.Skill.PRESTIGE)+">");return true;}
             int color;try{color=Integer.parseInt(args[2]);}catch(NumberFormatException ex){msg(p,"Couleur invalide.");return true;}
-            if(color<0||color>skillRank(clan,ClanSkills.Skill.PRESTIGE)){msg(p,"Couleur verrouillée.");return true;}
-            String snapshot=db.saveToString();db.set(clanPath(clan)+".skill-color",color);
-            if(saveClanChange(p,snapshot))msg(p,"Couleur : "+clanDisplay(clan));return true;
+            setClanColor(p,clan,color);return true;
         }
         if(args.length!=3||!args[1].equalsIgnoreCase("upgrade")){msg(p,"/clan skills | /clan skills upgrade <compétence> | /clan skills quests | /clan skills color <0-5>");return true;}
         var skill=ClanSkills.Skill.find(args[2]);
@@ -987,9 +1041,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     private void confirmSkill(Player p,String clan,ClanSkills.Skill skill,int expected){
         if(!core.isEconomyPlayer(p)||!id(p).equals(db.getString(clanPath(clan)+".owner"))||skillRank(clan,skill)!=expected||!ClanSkills.canUpgrade(expected,skillPoints(clan))){msg(p,"Compétence ou points modifiés.");return;}
-        if(skill==ClanSkills.Skill.STORAGE&&clanChestUsers.containsKey(clan)){msg(p,"Ferme le coffre du clan avant l’amélioration.");return;}
+        if(skill==ClanSkills.Skill.STORAGE&&(chestBusy(clan)||chestLevel(clan)>=7)){msg(p,"Coffre ouvert ou déjà au maximum.");openClanSkills(p,clan);return;}
         String snapshot=db.saveToString();db.set(clanPath(clan)+".skills."+skill.id,expected+1);
-        if(saveClanChange(p,snapshot))msg(p,skill.label+" amélioré au niveau "+(expected+1)+".");
+        if(saveClanChange(p,snapshot)){msg(p,skill.label+" amélioré au niveau "+(expected+1)+".");if(skill==ClanSkills.Skill.QUESTS)claimClanQuestIfReady(p,clan); }
         openClanSkills(p,clan);
     }
     private int objectiveIndex(String objective){for(int i=0;i<CLAN_OBJECTIVES.length;i++)if(CLAN_OBJECTIVES[i].equals(objective))return i;return -1;}
@@ -1001,6 +1055,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         int i=objectiveIndex(objective);if(i<0)return;
         // Rotate the available objectives every ISO week; all activity is tracked for newly unlocked options.
         String stat=path+".progress."+objective;db.set(stat,Math.min(CLAN_GOALS[i],db.getLong(stat,0)+1));
+        claimClanQuestIfReady(p,clan);
+    }
+    private void claimClanQuestIfReady(Player p,String clan){
+        String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
+        if(!week.equals(db.getString(path+".period")))return;
         int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=ClanSkills.questOptions(skillRank(clan,ClanSkills.Skill.QUESTS));
         if(!ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week))return;
         boolean ready=false;for(int j=0;j<options;j++){int k=(start+j)%CLAN_OBJECTIVES.length;if(db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=CLAN_GOALS[k]){ready=true;break;}}
@@ -1009,12 +1068,28 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         db.set(clanPath(clan)+".skill-last-claimed",week);db.set(clanPath(clan)+".skill-weekly-points",db.getLong(clanPath(clan)+".skill-weekly-points",0)+2);
         if(saveClanChange(p,snapshot))msg(p,"Quête collective accomplie : +2 points de compétence pour le clan !");
     }
-    private void showClanQuests(Player p,String clan){
+    private void openClanQuests(Player p,String clan){
+        claimClanQuestIfReady(p,clan);
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
         int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=ClanSkills.questOptions(skillRank(clan,ClanSkills.Skill.QUESTS));
-        msg(p,"Quêtes collectives — "+week);
-        for(int j=0;j<options;j++){int k=(start+j)%CLAN_OBJECTIVES.length;long progress=week.equals(db.getString(path+".period"))?db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0):0;msg(p,CLAN_GOAL_NAMES[k]+" : "+progress+"/"+CLAN_GOALS[k]);}
-        msg(p,ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week)?"Termine un objectif pour gagner 2 points.":"Récompense déjà obtenue cette semaine.");
+        Inventory inv=menu(27,"Larry | Quêtes du clan");((LarryMenuHolder)inv.getHolder()).clanIdentity=clanBankId(clan);
+        inv.setItem(4,item(Material.BOOK,"Semaine "+week,ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week)?"Premier objectif terminé : +2 points":"Récompense déjà obtenue"));
+        for(int j=0;j<options;j++){int k=(start+j)%CLAN_OBJECTIVES.length;long progress=week.equals(db.getString(path+".period"))?db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0):0;
+            inv.setItem(10+j,item(progress>=CLAN_GOALS[k]?Material.LIME_DYE:Material.PAPER,CLAN_GOAL_NAMES[k],progress+"/"+CLAN_GOALS[k]));}
+        inv.setItem(22,item(Material.ARROW,"Retour"));p.openInventory(inv);
+    }
+    private void openClanColors(Player p,String clan){
+        Inventory inv=menu(27,"Larry | Couleurs du clan");((LarryMenuHolder)inv.getHolder()).clanIdentity=clanBankId(clan);
+        Material[] icons={Material.WHITE_DYE,Material.GREEN_DYE,Material.CYAN_DYE,Material.YELLOW_DYE,Material.PINK_DYE,Material.RED_DYE};
+        String[] names={"Blanc","Vert","Cyan","Or","Rose","Rouge"};
+        int rank=skillRank(clan,ClanSkills.Skill.PRESTIGE);
+        for(int i=0;i<icons.length;i++)inv.setItem(10+i,item(i<=rank?icons[i]:Material.GRAY_DYE,names[i],i<=rank?"Disponible (chef)":"Prestige "+i+" requis"));
+        inv.setItem(22,item(Material.ARROW,"Retour"));p.openInventory(inv);
+    }
+    private void setClanColor(Player p,String clan,int color){
+        if(!core.isEconomyPlayer(p)||!clan.equals(clanOf(p.getUniqueId()))||!id(p).equals(db.getString(clanPath(clan)+".owner"))||color<0||color>skillRank(clan,ClanSkills.Skill.PRESTIGE)){msg(p,"Couleur verrouillée ou chef requis.");return;}
+        String snapshot=db.saveToString();db.set(clanPath(clan)+".skill-color",color);
+        if(saveClanChange(p,snapshot))msg(p,"Couleur : "+clanDisplay(clan));
     }
     private String dailyQuestKey() { return LocalDate.now().toString(); }
     private String weeklyQuestKey() {
@@ -1582,7 +1657,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
         db.set(path,now);
         String kc=clanOf(killer.getUniqueId()),vc=clanOf(victim.getUniqueId());
-        if(kc!=null&&!kc.equals(vc)&&(vc==null||!db.getStringList(clanPath(kc)+".allies").contains(vc))){addClanXp(killer,10,ClanSkills.Skill.WARRIOR);recordClanQuest(killer,"pvp");}
+        if(kc!=null&&core.authenticatedPlayer(victim)&&victim.getGameMode()==org.bukkit.GameMode.SURVIVAL&&!kc.equals(vc)&&(vc==null||!db.getStringList(clanPath(kc)+".allies").contains(vc))){addClanXp(killer,10,ClanSkills.Skill.WARRIOR);recordClanQuest(killer,"pvp");}
         addAchievementProgress(killer,"player-kills",1);
         saveSoon();
     }
@@ -2261,17 +2336,46 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return;
         }
         if(e.getRawSlot()<0||e.getRawSlot()>=e.getView().getTopInventory().getSize()||e.getClick()!=ClickType.LEFT)return;
-        if(title.equals("Larry | Compétences")||title.equals("Larry | Confirmer compétence")){
-            Player p=viewerAuth;String clan=clanOf(p.getUniqueId());
-            if(clan==null||!Objects.equals(menuHolder.editorCategory,clanBankId(clan)))return;
-            int slot=e.getRawSlot();
+        if(Set.of("Larry | Clan","Larry | Compétences","Larry | Confirmer compétence","Larry | Améliorer coffre","Larry | Quêtes du clan","Larry | Couleurs du clan").contains(title)){
+            Player p=viewerAuth;String clan=clanOf(p.getUniqueId());int slot=e.getRawSlot();
             nextMenuAction(p,menuHolder.inventory,()->{
-                if(!Objects.equals(clan,clanOf(p.getUniqueId()))||!Objects.equals(menuHolder.editorCategory,clanBankId(clan)))return;
-                if(title.equals("Larry | Compétences")){
-                    if(slot==45){openClanMenu(p);return;}if(slot==49){p.closeInventory();return;}if(slot==40){showClanQuests(p,clan);return;}
-                    for(int i=0;i<SKILL_SLOTS.length;i++)if(slot==SKILL_SLOTS[i]){var skill=ClanSkills.Skill.values()[i];if(!id(p).equals(db.getString(clanPath(clan)+".owner"))||!ClanSkills.canUpgrade(skillRank(clan,skill),skillPoints(clan))){msg(p,"Chef et point disponible requis.");return;}openSkillConfirm(p,clan,skill);return;}
-                }else if(slot==15)openClanSkills(p,clan);
-                else if(slot==11&&menuHolder.editorItems!=null){var skill=ClanSkills.Skill.find(menuHolder.editorItems.get(0));if(skill!=null)confirmSkill(p,clan,skill,Integer.parseInt(menuHolder.editorItems.get(1)));}
+                if(title.equals("Larry | Clan")){
+                    if(slot==4){p.closeInventory();openClanGuide(p);return;}
+                    if(slot==31){p.closeInventory();return;}
+                    if(slot==16){p.closeInventory();p.performCommand("clan top");return;}
+                }
+                if(!clanMenuValid(p,menuHolder,clan)){msg(p,"Menu périmé. Rouvre /clan.");return;}
+                switch(title){
+                    case "Larry | Clan" -> {
+                        switch(slot){
+                            case 10 -> {p.closeInventory();p.performCommand("clan info");}
+                            case 11 -> openClanSkills(p,clan);
+                            case 12 -> {p.closeInventory();p.performCommand("clan bank");}
+                            case 14 -> {p.closeInventory();p.performCommand("clan chest");}
+                            case 15 -> openChestUpgrade(p,clan);
+                            case 21 -> openClanQuests(p,clan);
+                            case 23 -> openClanColors(p,clan);
+                        }
+                    }
+                    case "Larry | Compétences" -> {
+                        if(slot==45){openClanMenu(p);return;}if(slot==49){p.closeInventory();return;}if(slot==40){openClanQuests(p,clan);return;}if(slot==53){openClanColors(p,clan);return;}
+                        for(int i=0;i<SKILL_SLOTS.length;i++)if(slot==SKILL_SLOTS[i]){
+                            var skill=ClanSkills.Skill.values()[i];
+                            if(!id(p).equals(db.getString(clanPath(clan)+".owner"))||!ClanSkills.canUpgrade(skillRank(clan,skill),skillPoints(clan))){msg(p,"Chef et point disponible requis.");return;}
+                            if(skill==ClanSkills.Skill.STORAGE&&chestLevel(clan)>=7){msg(p,"Coffre déjà au maximum.");return;}
+                            openSkillConfirm(p,clan,skill);return;
+                        }
+                    }
+                    case "Larry | Confirmer compétence" -> {
+                        if(slot==15)openClanSkills(p,clan);
+                        else if(slot==11&&!menuHolder.consumed&&menuHolder.editorItems!=null){
+                            menuHolder.consumed=true;var skill=ClanSkills.Skill.find(menuHolder.editorItems.get(0));if(skill!=null)confirmSkill(p,clan,skill,Integer.parseInt(menuHolder.editorItems.get(1)));
+                        }
+                    }
+                    case "Larry | Améliorer coffre" -> {if(slot==15)openClanMenu(p);else if(slot==11)confirmChestUpgrade(p,clan,menuHolder);}
+                    case "Larry | Quêtes du clan" -> {if(slot==22)openClanMenu(p);}
+                    case "Larry | Couleurs du clan" -> {if(slot==22)openClanMenu(p);else if(slot>=10&&slot<=15){setClanColor(p,clan,slot-10);openClanColors(p,clan);}}
+                }
             });return;
         }
         if(title.equals("Larry | Succès")) {
@@ -2546,7 +2650,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             db.set("quiz."+id(p)+".answer",null);save();p.closeInventory();
             return;
         }
-        if(title.equals("Larry | Clan")||title.equals("Larry | Quêtes")) {
+        if(title.equals("Larry | Quêtes")) {
             e.setCancelled(true);
             if(!(e.getWhoClicked() instanceof Player viewer)) return;
             if(e.getRawSlot()==22) { viewer.closeInventory();return; }
@@ -2713,7 +2817,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         if(c.getName().equalsIgnoreCase("admin")&&a.length==3&&a[0].equalsIgnoreCase("event")&&a[1].equalsIgnoreCase("start"))return List.of("melange","quiz","calcul","reaction");
         if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("reset"))
             return Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
-        if(c.getName().equalsIgnoreCase("clan")&&a.length==1)return List.of("create","invite","join","leave","transfer","disband","info","role","bank","top","allies","level","chest","audit","stats","leaderboard","skills").stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
+        if(c.getName().equalsIgnoreCase("clan")&&a.length==1)return List.of("create","invite","join","leave","transfer","disband","info","role","bank","top","allies","level","chest","audit","stats","leaderboard","skills","help").stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
         if(c.getName().equalsIgnoreCase("clan")&&a.length==2&&a[0].equalsIgnoreCase("skills"))return List.of("upgrade","quests","color");
         if(c.getName().equalsIgnoreCase("clan")&&a.length==3&&a[0].equalsIgnoreCase("skills")&&a[1].equalsIgnoreCase("upgrade"))return Arrays.stream(ClanSkills.Skill.values()).map(skill->skill.id).filter(x->x.startsWith(a[2].toLowerCase(Locale.ROOT))).toList();
         if(c.getName().equalsIgnoreCase("clan")&&a.length==2&&a[0].equalsIgnoreCase("invite")) {
