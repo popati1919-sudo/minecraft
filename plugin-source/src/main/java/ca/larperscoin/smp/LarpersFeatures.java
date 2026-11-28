@@ -1607,8 +1607,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     private Map<String,Double> recipeSaleCaps=Map.of();
     private boolean recipePricingReady;
-    private static final double MIN_SHOP_PRICE=0.01;
-    private boolean safeSale(String key){return recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY)>=MIN_SHOP_PRICE;}
+    private static final double MIN_SHOP_PRICE=MarketPolicy.MIN_PRICE;
+    private boolean safeSale(String key){return MarketPolicy.safeSale(recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY));}
     private double shopSellPrice(String key){return Math.max(MIN_SHOP_PRICE,Math.min(rawShopSellPrice(key),recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY)));}
     private double shopBuyPrice(String key) {
         MarketUnit unit=MARKET_UNITS.get(key);
@@ -1658,8 +1658,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             plugin.getLogger().info("Marché anti-arbitrage : "+rules.size()+" recettes contrôlées, "+skipped+" recettes spéciales non modélisées.");
         }catch(RuntimeException ex){recipePricingReady=false;plugin.getLogger().severe("Boutique suspendue : contrôle des recettes impossible : "+ex.getMessage());}
     }
-    private static final long FAST_MARKET_WINDOW=300_000L;
-    private static final long FAST_MARKET_THRESHOLD=512;
+    private static final long FAST_MARKET_WINDOW=MarketPolicy.WINDOW_MILLIS;
     private void recordFastSales(Map<String,Long> quantities){
         long now=System.currentTimeMillis();Map<String,Double> normalized=new HashMap<>();
         for(var e:quantities.entrySet()){MarketUnit unit=MARKET_UNITS.get(e.getKey());normalized.merge(unit==null?e.getKey():unit.key(),e.getValue()*(unit==null?1:unit.quantity()),Double::sum);}
@@ -1669,10 +1668,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             double old=now-start>=FAST_MARKET_WINDOW||now<start?0:db.getDouble(path+".count",0);
             if(old==0)db.set(path+".start",now);
             double count=old+e.getValue();db.set(path+".count",count);
-            if((long)(count/FAST_MARKET_THRESHOLD)<=(long)(old/FAST_MARKET_THRESHOLD))continue;
+            long steps=MarketPolicy.steps(old,count);if(steps==0)continue;
             double current=rawShopSellPrice(key),base=SHOP_PRICES.getOrDefault(key,.05);
-            double next=Math.max(MIN_SHOP_PRICE,Math.min(current,base*(1-Math.min(.60,count/512.0*.12))));
-            next=Math.round(next*10000)/10000.0;
+            double next=MarketPolicy.fastPrice(current,base,steps);
             if(next<current){db.set("shop.sell-prices."+key,next);db.set("shop.buy-prices."+key,Math.round(next*2.8*10000)/10000.0);changed=true;}
         }
         if(changed){rebuildRecipeCaps();db.set("market.last-fast-refresh",now);plugin.getLogger().info("Marché Larry : prix ajustés immédiatement après un afflux de ventes.");}
@@ -1721,7 +1719,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     private double shopProceeds(String key,int quantity) {
         if(!safeSale(key))return 0;
-        return Math.max(MIN_SHOP_PRICE*quantity,saleNet(Math.round(shopSellPrice(key)*quantity*10000)/10000.0));
+        return MarketPolicy.net(saleNet(Math.round(shopSellPrice(key)*quantity*10000)/10000.0),quantity);
     }
 
     private boolean sellStack(Player p,int inventorySlot,int amount){if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return false;}ItemStack stack=p.getInventory().getItem(inventorySlot);if(stack==null||stack.getType().isAir()||amount<1||amount>stack.getAmount()){msg(p,"Quantité invalide ou aucun objet vendable.");return false;}String k=stack.getType().name().toLowerCase(Locale.ROOT);if(!SHOP.containsKey(k)||SHOP_BLOCKED.contains(stack.getType())||SHOP_BLOCKED_NAMES.contains(stack.getType().name())||k.contains("netherite")){msg(p,"Cet objet ne peut pas être vendu.");return false;}if(stack.hasItemMeta()){msg(p,"Les objets renommés ou enchantés ne sont pas acceptés.");return false;}if(!safeSale(k)){msg(p,"Vente suspendue pour éviter un arbitrage sous le prix minimum.");return false;}double total=shopProceeds(k,amount);if(total<=0||!Double.isFinite(core.balance(p.getUniqueId())+total)){msg(p,"Vente impossible.");return false;}int left=stack.getAmount()-amount;ItemStack[] after=p.getInventory().getStorageContents();if(left<=0)after[inventorySlot]=null;else {after[inventorySlot]=stack.clone();after[inventorySlot].setAmount(left);}if(!tradeManager.commerce(p,after,total,null,0,null,null,false,"SHOP_SELL")){msg(p,"Vente non confirmée.");return false;}db.set("market.window-sold."+k,db.getLong("market.window-sold."+k,0L)+amount);db.set("market.total-sold."+k,db.getLong("market.total-sold."+k,0L)+amount);db.set("market.sales-total",db.getLong("market.sales-total",0L)+amount);db.set("market.sales-count",db.getLong("market.sales-count",0L)+1);recordFastSales(Map.of(k,(long)amount));List<Map<String,Object>> h=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> r=new LinkedHashMap<>();for(var x:old.entrySet())r.put(String.valueOf(x.getKey()),x.getValue());h.add(r);}Map<String,Object> row=new LinkedHashMap<>();row.put("type","VENTE");row.put("item",k);row.put("amount",amount);row.put("total",total);row.put("player",p.getName());row.put("time",System.currentTimeMillis());h.add(0,row);if(h.size()>100)h=new ArrayList<>(h.subList(0,100));db.set("market.history",h);save();msg(p,"Vente: "+amount+" x "+k+" pour "+formatShopPrice(total)+" Larry. Prix mis à jour dans "+marketTimeLeft()+".");return true;}
