@@ -89,8 +89,12 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }
         dataFile = new File(getDataFolder(), "data.yml");
         try {
-            data=new YamlConfiguration();if(dataFile.exists())data.load(dataFile);
             File featuresFile=new File(getDataFolder(),"features.yml");
+            Path initialized=getDataFolder().toPath().resolve("data-initialized");
+            if (Files.exists(initialized) || dataFile.exists() != featuresFile.exists()) {
+                if (!dataFile.isFile() || !featuresFile.isFile()) throw new IOException("data.yml ou features.yml manquant");
+            }
+            data=new YamlConfiguration();if(dataFile.exists())data.load(dataFile);
             if(featuresFile.exists())new YamlConfiguration().load(featuresFile);
             migrateMoneyUnits();
         }catch(Exception ex){data=null;getLogger().severe("Données illisibles : arrêt de sécurité, aucun fichier écrasé. "+ex.getMessage());getServer().shutdown();getServer().getPluginManager().disablePlugin(this);return;}
@@ -108,6 +112,15 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         new RamCommand(this);
         auth = new LarpersAuth(this);
         features = new LarpersFeatures(this);
+        try {
+            if (!dataFile.isFile() || !new File(getDataFolder(),"features.yml").isFile()) throw new IOException("Initialisation des fichiers incomplète");
+            Path initialized=getDataFolder().toPath().resolve("data-initialized");
+            if (Files.notExists(initialized)) Files.createFile(initialized);
+        } catch (IOException ex) {
+            getLogger().severe("Initialisation des données impossible : "+ex.getMessage());
+            getServer().shutdown();
+            return;
+        }
         antiCheat = new LarpersAntiCheat(this);
         webDashboard = new LarpersWebDashboard(this, this);
         long lotteryEnd=data.getLong("lottery.ends-at",0L);
@@ -119,13 +132,10 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskLater(this, () -> {
             org.bukkit.World lobby = Bukkit.getWorld("world");
             if (lobby != null && getConfig().getBoolean("network.auth-only", false)) {
-                lobby.setSpawnLocation(0, 80, 0);
                 lobby.setGameRule(org.bukkit.GameRule.DO_MOB_SPAWNING, false);
                 lobby.setGameRule(org.bukkit.GameRule.DO_WEATHER_CYCLE, false);
                 lobby.setGameRule(org.bukkit.GameRule.DO_DAYLIGHT_CYCLE, false);
-                // Retire aussi l'ancienne plateforme des mondes de lobby déjà générés.
-                for(int x=3;x<=12;x++)for(int z=3;z<=12;z++)
-                    lobby.getBlockAt(x,80,z).setType(org.bukkit.Material.AIR,false);
+                new LarryLobby(lobby).build();
             }
         }, 1L);
         getLogger().info("Larry SMP 1.0.8 actif. Aucun claim ni protection de parcelle n'est enregistré.");
@@ -376,6 +386,24 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         return commitCommerce(tx,player,delta,seller,sellerCredit,auctionId,listing,remove,type,null);
     }
     boolean commitCommerce(String tx,UUID player,double delta,UUID seller,double sellerCredit,String auctionId,Map<String,Object> listing,boolean remove,String type,String purchasedKey){
+        return commitCommerce(tx,player,delta,seller,sellerCredit,auctionId,listing,remove,type,purchasedKey,Map.of());
+    }
+
+    long committedSaleQuantity(String item) {
+        return data.getLong("market-sold."+item);
+    }
+
+    boolean commitCommerce(String tx,UUID player,double delta,UUID seller,double sellerCredit,String auctionId,Map<String,Object> listing,boolean remove,String type,String purchasedKey,Map<String,Long> sold){
+        var previousSales=new java.util.HashMap<String,Object>();
+        var nextSales=new java.util.HashMap<String,Long>();
+        for(var entry:sold.entrySet()){
+            String item=entry.getKey();
+            if(!item.matches("[a-z0-9_]+")||entry.getValue()<=0)return false;
+            String salePath="market-sold."+item;
+            previousSales.put(salePath,data.get(salePath));
+            try { nextSales.put(salePath,Math.addExact(committedSaleQuantity(item),entry.getValue())); }
+            catch(ArithmeticException ex){return false;}
+        }
         if(purchasedKey!=null&&(!"SHOP_BUY".equals(type)||delta>=0||!purchasedKey.matches("[a-z0-9_]+")))return false;
         String purchasePath=purchasedKey==null?null:"market-last-purchase."+purchasedKey;
         Object previousPurchase=purchasePath==null?null:data.get(purchasePath);
@@ -395,7 +423,9 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         if(delta!=0)appendTransaction(type,delta<0?player:system,delta<0?(seller==null?system:seller):player,Math.abs(delta));
         data.set("commerce-commits."+tx,true);data.set("pending-participants."+tx,List.of(player.toString()));
         if(purchasePath!=null)data.set(purchasePath,System.currentTimeMillis());
+        nextSales.forEach(data::set);
         if(saveData())return true;
+        previousSales.forEach(data::set);
         if(purchasePath!=null)data.set(purchasePath,previousPurchase);
         setLedgerAmount("balances."+key(player),before);
         if(seller!=null)setLedgerAmount("balances."+key(seller),oldSeller);
@@ -689,12 +719,14 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                         double cost=count*50.0,nextPot;try{nextPot=AntiDuplication.add(lotteryPot(),cost);}catch(ArithmeticException|IllegalArgumentException ex){reply(sender,"Jackpot hors limites.");return true;}
                         if(!Double.isFinite(nextPot)){reply(sender,"Le jackpot dépasserait la limite numérique.");return true;}
                         double beforeBalance=balance(player.getUniqueId()),beforePot=lotteryPot();
-                        List<String> beforeTickets=data.getStringList("lottery.tickets"),beforeRecords=data.getStringList("transactions");
+                        Map<String,Integer> tickets=lotteryTickets();
+                        var beforeTickets=new java.util.LinkedHashMap<>(tickets);
+                        List<String> beforeRecords=data.getStringList("transactions");
                         if(!debit(player.getUniqueId(),cost)){reply(sender,"Fonds insuffisants : "+format(cost)+".");return true;}
-                        List<String> tickets=new ArrayList<>(beforeTickets);for(int i=0;i<count;i++)tickets.add(key(player.getUniqueId()));
-                        data.set("lottery.tickets",tickets);setLedgerAmount("lottery.pot",nextPot);
+                        tickets.merge(key(player.getUniqueId()),count,Integer::sum);
+                        setLotteryTickets(tickets);setLedgerAmount("lottery.pot",nextPot);
                         appendTransaction("LOTTERY_BUY",player.getUniqueId(),new UUID(0L,0L),cost);
-                        if(!saveData()){setLedgerAmount("balances."+key(player.getUniqueId()),beforeBalance);setLedgerAmount("lottery.pot",beforePot);data.set("lottery.tickets",beforeTickets);data.set("transactions",beforeRecords);reply(sender,"Achat annulé : sauvegarde impossible.");return true;}
+                        if(!saveData()){setLedgerAmount("balances."+key(player.getUniqueId()),beforeBalance);setLedgerAmount("lottery.pot",beforePot);setLotteryTickets(beforeTickets);data.set("transactions",beforeRecords);reply(sender,"Achat annulé : sauvegarde impossible.");return true;}
                         reply(sender,"Tickets achetés : "+count+". Jackpot : "+format(nextPot));
                         Bukkit.broadcastMessage(ChatColor.LIGHT_PURPLE+"[LOTERIE] "+player.getName()+" vient d'acheter "+count+" ticket(s)!");
                         return true;
@@ -704,11 +736,14 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                         int minutes=args.length>=2?Integer.parseInt(args[1]):10;
                         if(minutes<1||minutes>1440){reply(sender,"Durée autorisée : 1 à 1440 minutes.");return true;}
                         if(lotteryActive()){reply(sender,"Une loterie est déjà en cours.");return true;}
-                        startLottery(minutes,sender.getName());return true;
+                        if(!startLottery(minutes,sender.getName()))reply(sender,"Loterie annulée : sauvegarde impossible.");
+                        return true;
                     }
                     if(args[0].equalsIgnoreCase("draw")||args[0].equalsIgnoreCase("stop")) {
                         if(!isLpcAdminSender(sender)){reply(sender,"Seuls les administrateurs peuvent terminer une loterie.");return true;}
-                        finishLottery(false);reply(sender,"La loterie a été terminée.");return true;
+                        if (finishLottery(false)) reply(sender,"La loterie a été terminée.");
+                        else reply(sender,"Aucun tirage terminé. Vérifie l’état de la loterie et la console.");
+                        return true;
                     }
                     reply(sender,"Usage : /lottery [menu] | buy <1-1000> | start [minutes] (admin) | draw (admin)");return true;
                 }
@@ -726,7 +761,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }
     }
 
-    private void openInvsee(Player viewer, Player target) {
+    void openInvsee(Player viewer, Player target) {
         Inventory menu = Bukkit.createInventory(new InvseeHolder(target.getUniqueId()), 54,
                 ChatColor.DARK_AQUA + "Inventaire: " + ChatColor.WHITE + target.getName());
         ItemStack[] contents = target.getInventory().getStorageContents();
@@ -761,6 +796,11 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     }
 
     @EventHandler
+    public void onInvseeDrag(org.bukkit.event.inventory.InventoryDragEvent event) {
+        if (event.getView().getTopInventory().getHolder() instanceof InvseeHolder) event.setCancelled(true);
+    }
+
+    @EventHandler
     public void onInvseeClick(InventoryClickEvent event) {
         Inventory top = event.getView().getTopInventory();
         if (top.getHolder() instanceof InvseeHolder) event.setCancelled(true);
@@ -769,7 +809,25 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     public boolean resetAuthAccount(String playerName){return auth!=null&&auth.resetAccount(playerName);}
     LarpersAntiCheat getAntiCheat(){return antiCheat;}
     public double lotteryPot(){return ledgerAmount("lottery.pot",0);}
-    public int lotteryTicketCount(){return data.getStringList("lottery.tickets").size();}
+    public int lotteryTicketCount(){return lotteryTickets().values().stream().mapToInt(Integer::intValue).sum();}
+    private Map<String,Integer> lotteryTickets() {
+        Map<String,Integer> tickets=new java.util.LinkedHashMap<>();
+        var counts=data.getConfigurationSection("lottery.ticket-counts");
+        if(counts!=null) {
+            for(String id:counts.getKeys(false)) {
+                int count=counts.getInt(id);
+                if(count>0)tickets.put(id,count);
+            }
+        } else {
+            for(String id:data.getStringList("lottery.tickets"))tickets.merge(id,1,Integer::sum);
+        }
+        return tickets;
+    }
+    private void setLotteryTickets(Map<String,Integer> tickets) {
+        data.set("lottery.tickets",null);
+        data.set("lottery.ticket-counts",null);
+        if(!tickets.isEmpty())data.createSection("lottery.ticket-counts",tickets);
+    }
     public boolean lotteryActive(){return data.getBoolean("lottery.active",false);}
     public long lotteryEndsAt(){return data.getLong("lottery.ends-at",0L);}
     private boolean isLpcAdminSender(CommandSender sender){return sender.isOp()||sender.hasPermission("larpers.admin");}
@@ -778,26 +836,49 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     private org.bukkit.scheduler.BukkitTask lotteryTimer;
 
-    private void startLottery(int minutes,String starter) {
+    private boolean startLottery(int minutes,String starter) {
         long end=System.currentTimeMillis()+minutes*60_000L;
-        data.set("lottery.active",true);data.set("lottery.ends-at",end);saveData();
+        Object previousActive = data.get("lottery.active");
+        Object previousEnd = data.get("lottery.ends-at");
+        data.set("lottery.active",true);
+        data.set("lottery.ends-at",end);
+        if (!saveData()) {
+            data.set("lottery.active",previousActive);
+            data.set("lottery.ends-at",previousEnd);
+            return false;
+        }
         Bukkit.broadcastMessage(ChatColor.LIGHT_PURPLE+"§l✦ LOTERIE LARRY SMP ✦");
         Bukkit.broadcastMessage(ChatColor.YELLOW+"Une nouvelle loterie vient de commencer!");
         Bukkit.broadcastMessage(ChatColor.GREEN+"Ticket: 50 Larry | Durée: "+minutes+" minute(s) | Jackpot: "+format(lotteryPot()));
         Bukkit.broadcastMessage(ChatColor.AQUA+"Ouvre /lottery pour acheter tes tickets!");
         Bukkit.broadcastMessage(ChatColor.GRAY+"Lancée par "+starter+".");
         lotteryTimer=getServer().getScheduler().runTaskLater(this,()->finishLottery(true),minutes*60L*20L);
+        return true;
     }
-    private void finishLottery(boolean automatic) {
-        if(!lotteryActive())return;
+    private boolean finishLottery(boolean automatic) {
+        if(!lotteryActive())return false;
         if(lotteryTimer!=null){lotteryTimer.cancel();lotteryTimer=null;}
-        List<String> tickets=data.getStringList("lottery.tickets");
+        var tickets=lotteryTickets();
         if(tickets.isEmpty()) {
-            data.set("lottery.active",false);data.set("lottery.ends-at",0L);saveData();
+            long end = lotteryEndsAt();
+            data.set("lottery.active",false);
+            data.set("lottery.ends-at",0L);
+            if (!saveData()) {
+                data.set("lottery.active",true);
+                data.set("lottery.ends-at",end);
+                scheduleLotteryRetry();
+                return false;
+            }
             Bukkit.broadcastMessage(ChatColor.LIGHT_PURPLE+"[LOTERIE] Fin du tirage: aucun ticket vendu. Le jackpot est conservé.");
-            return;
+            return true;
         }
-        drawLottery();
+        if (drawLottery()) return true;
+        scheduleLotteryRetry();
+        return false;
+    }
+
+    private void scheduleLotteryRetry() {
+        lotteryTimer = getServer().getScheduler().runTaskLater(this, () -> finishLottery(true), 1200L);
     }
     private String rankPrefix(Player p) {
         if(p.hasPermission("group.owner"))return ChatColor.DARK_RED+"[OWNER] ";
@@ -926,29 +1007,36 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         e.setFormat(rankPrefix(e.getPlayer())+ChatColor.WHITE+"%1$s"+ChatColor.DARK_GRAY+" » "+ChatColor.RESET+"%2$s");
     }
 
-    private void drawLottery() {
-        List<String> tickets = data.getStringList("lottery.tickets");
-        if (tickets.isEmpty()) return;
-        tickets.removeIf(id->{try{UUID.fromString(id);return false;}catch(IllegalArgumentException ex){return true;}});
-        if(tickets.isEmpty()){getLogger().severe("Tirage suspendu: aucun ticket valide. Données conservées.");return;}
-        String winnerId = tickets.get(ThreadLocalRandom.current().nextInt(tickets.size()));
+    private boolean drawLottery() {
+        var tickets=lotteryTickets();
+        var beforeTickets=new java.util.LinkedHashMap<>(tickets);
+        if (tickets.isEmpty()) return false;
+        tickets.keySet().removeIf(id->{try{UUID.fromString(id);return false;}catch(IllegalArgumentException ex){return true;}});
+        if(tickets.isEmpty()){getLogger().severe("Tirage suspendu: aucun ticket valide. Données conservées.");return false;}
+        int winningTicket=ThreadLocalRandom.current().nextInt(tickets.values().stream().mapToInt(Integer::intValue).sum());
+        UUID winnerUuid=null;
+        for(var entry:tickets.entrySet()) {
+            winningTicket-=entry.getValue();
+            if(winningTicket<0){winnerUuid=UUID.fromString(entry.getKey());break;}
+        }
+        if(winnerUuid==null)return false;
         double jackpot = lotteryPot();
-        UUID winnerUuid = UUID.fromString(winnerId);
         if (!Double.isFinite(jackpot) || jackpot <= 0.0 || !Double.isFinite(balance(winnerUuid) + jackpot)) {
             getLogger().severe("Tirage annulé: jackpot ou solde du gagnant invalide.");
-            return;
+            return false;
         }
         double beforeBalance=balance(winnerUuid);long beforeEnd=lotteryEndsAt();
-        List<String> beforeTickets=data.getStringList("lottery.tickets"),beforeRecords=data.getStringList("transactions");
-        double winnerBalance;try{winnerBalance=AntiDuplication.add(beforeBalance,jackpot);}catch(ArithmeticException|IllegalArgumentException ex){getLogger().severe("Jackpot hors limite : tirage suspendu.");return;}
+        List<String> beforeRecords=data.getStringList("transactions");
+        double winnerBalance;try{winnerBalance=AntiDuplication.add(beforeBalance,jackpot);}catch(ArithmeticException|IllegalArgumentException ex){getLogger().severe("Jackpot hors limite : tirage suspendu.");return false;}
         setLedgerAmount("balances."+key(winnerUuid),winnerBalance);
-        data.set("lottery.tickets", new ArrayList<String>());
+        setLotteryTickets(Map.of());
         setLedgerAmount("lottery.pot", 0.0);
         data.set("lottery.active",false);data.set("lottery.ends-at",0L);
         appendTransaction("LOTTERY_WIN",new UUID(0L,0L),winnerUuid,jackpot);
-        if(!saveData()){setLedgerAmount("balances."+key(winnerUuid),beforeBalance);data.set("lottery.tickets",beforeTickets);setLedgerAmount("lottery.pot",jackpot);data.set("lottery.active",true);data.set("lottery.ends-at",beforeEnd);data.set("transactions",beforeRecords);getLogger().severe("Tirage annulé : sauvegarde impossible. Réessayer /lottery draw.");return;}
-        OfflinePlayer winner = Bukkit.getOfflinePlayer(UUID.fromString(winnerId));
+        if(!saveData()){setLedgerAmount("balances."+key(winnerUuid),beforeBalance);setLotteryTickets(beforeTickets);setLedgerAmount("lottery.pot",jackpot);data.set("lottery.active",true);data.set("lottery.ends-at",beforeEnd);data.set("transactions",beforeRecords);getLogger().severe("Tirage annulé : sauvegarde impossible. Réessayer /lottery draw.");return false;}
+        OfflinePlayer winner = Bukkit.getOfflinePlayer(winnerUuid);
         Bukkit.broadcastMessage(ChatColor.GOLD + "[Larry] " + (winner.getName() == null ? "Un joueur" : winner.getName()) + " remporte la loterie : " + format(jackpot) + " !");
+        return true;
     }
 
     @EventHandler

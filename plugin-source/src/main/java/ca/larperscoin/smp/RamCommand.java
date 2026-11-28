@@ -48,6 +48,19 @@ final class RamCommand implements CommandExecutor, Listener {
 
     private void set(CommandSender sender,String input) {
         if(!sender.hasPermission("larpers.admin"))return;
+        String server=System.getProperty("larpers.server","");
+        Path lockPath = server.equalsIgnoreCase("SMP") || server.equalsIgnoreCase("Lobby")
+            ? Path.of("..","larry-heap.lock") : Path.of("larry-heap.lock");
+        try (var channel=java.nio.channels.FileChannel.open(lockPath,StandardOpenOption.CREATE,StandardOpenOption.WRITE);
+             var lock=channel.tryLock()) {
+            if(lock==null){sender.sendMessage("Une modification de RAM est en cours.");return;}
+            writeLimit(sender,input);
+        } catch(IOException | java.nio.channels.OverlappingFileLockException ex) {
+            sender.sendMessage("Impossible d’obtenir le verrou de configuration RAM.");
+        }
+    }
+
+    private void writeLimit(CommandSender sender,String input) {
         long max=limit();
         if(max<1) { sender.sendMessage("Mémoire disponible insuffisante ou inconnue."); return; }
         int amount;

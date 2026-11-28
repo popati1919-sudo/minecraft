@@ -19,6 +19,7 @@ public final class ChatEvents implements Listener {
         final String type, answer;
         final double reward;
         final String id=UUID.randomUUID().toString();
+        boolean expired;
         final AtomicBoolean claimed = new AtomicBoolean(false);
         ActiveEvent(String type, String answer, double reward) {
             this.type=type; this.answer=answer; this.reward=reward;
@@ -244,7 +245,7 @@ public final class ChatEvents implements Listener {
             }
             default -> { return false; }
         }
-        active=new ActiveEvent(type.toLowerCase(Locale.ROOT),answer,reward);
+        active=new ActiveEvent(type.toLowerCase(Locale.ROOT),normalizeAnswer(answer),reward);
         Bukkit.broadcastMessage("");
         Bukkit.broadcastMessage(ChatColor.GOLD+"§l✦ ÉVÉNEMENT CHAT Larry ✦");
         Bukkit.broadcastMessage(ChatColor.YELLOW+question);
@@ -253,7 +254,9 @@ public final class ChatEvents implements Listener {
         Bukkit.broadcastMessage("");
         timeout=Bukkit.getScheduler().runTaskLater(plugin,()->{
             ActiveEvent event=active;
-            if(event==null||!event.claimed.compareAndSet(false,true))return;
+            if(event==null)return;
+            event.expired=true;
+            if(!event.claimed.compareAndSet(false,true))return;
             active=null;timeout=null;
             Bukkit.broadcastMessage(ChatColor.RED+"Temps écoulé! La réponse était: "+ChatColor.YELLOW+event.answer);
         },20L*45L);
@@ -290,7 +293,12 @@ public final class ChatEvents implements Listener {
         Player winner=event.getPlayer();
         Bukkit.getScheduler().runTask(plugin,()->{
             if(active!=current)return;
-            if(!winner.isOnline()||!core.isEconomyPlayer(winner)||!core.commitReward(winner.getUniqueId(),"chat."+current.id,current.reward,"CHAT_EVENT_"+current.type.toUpperCase(Locale.ROOT))){current.claimed.set(false);return;}
+            if(!winner.isOnline()||!core.isEconomyPlayer(winner)||!core.commitReward(winner.getUniqueId(),"chat."+current.id,current.reward,"CHAT_EVENT_"+current.type.toUpperCase(Locale.ROOT))){if (current.expired) {
+                    active = null;
+                    timeout = null;
+                    Bukkit.broadcastMessage(ChatColor.RED+"Temps écoulé! La réponse était: "+current.answer);
+                } else current.claimed.set(false);
+                return;}
             active=null;
             if(timeout!=null){timeout.cancel();timeout=null;}
             Bukkit.broadcastMessage(ChatColor.GREEN+"[ÉVÉNEMENT] "+winner.getName()+" a trouvé la bonne réponse : "+ChatColor.YELLOW+current.answer+ChatColor.GREEN+" et remporte "+String.format(Locale.CANADA_FRENCH,"%.0f",current.reward)+" Larry !");

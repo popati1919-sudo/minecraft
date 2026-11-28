@@ -14,8 +14,8 @@ import java.util.function.Consumer;
 
 /** Shared admission queue: Lobby requests, SMP reserves places and checks actual staff roles. */
 final class NetworkQueue implements Listener {
-    private static final long REQUEST_TTL=20_000L, GRANT_TTL=30_000L;
-    private static final int LIMIT=100;
+    private static final long REQUEST_TTL=20_000L, GRANT_TTL=10_000L;
+    private int capacity() { return Math.min(100, Bukkit.getMaxPlayers()); }
     private final JavaPlugin plugin;
     private final Path directory;
     private final boolean lobby;
@@ -23,10 +23,13 @@ final class NetworkQueue implements Listener {
     private final Consumer<Player> transfer;
     private final Map<UUID,Long> waiting=new LinkedHashMap<>();
     private final Map<UUID,Long> sent=new HashMap<>();
+    private final Map<UUID,Long> lastTransfer=new HashMap<>();
     private final Map<UUID,Long> refreshed=new HashMap<>();
     private final Map<UUID,Role> roles=new HashMap<>();
     private final Set<UUID> loading=new HashSet<>();
     private long lastWarning;
+    private long lastCleanup;
+    private final java.util.concurrent.atomic.AtomicBoolean publishingPositions=new java.util.concurrent.atomic.AtomicBoolean();
     private record Request(UUID id,long created,long expires){}
     private record Grant(long expires,boolean priority){}
     private record Role(boolean priority,long expires){}
@@ -60,14 +63,27 @@ final class NetworkQueue implements Listener {
         p.sendMessage("§aFile Larry SMP : demande enregistrée. Tu rejoindras automatiquement le SMP dès qu'une place sera disponible.");
     }
     private void tickLobby()throws IOException{
-        long now=System.currentTimeMillis();int position=0;
+        long now=System.currentTimeMillis();
+        if(now-lastCleanup>=60_000){
+            lastCleanup=now;
+            try(var files=Files.newDirectoryStream(directory,"*.request")){
+                for(Path file:files){
+                    UUID id=id(file,"request");
+                    if(id!=null&&!waiting.containsKey(id)&&request(id,now)==null)Files.deleteIfExists(file);
+                }
+            }
+        }
         for(var entry:new ArrayList<>(waiting.entrySet())){
             UUID id=entry.getKey();Player p=Bukkit.getPlayer(id);
-            if(p==null||!authenticated.test(p)){waiting.remove(id);continue;}
-            position++;
+            if(p==null||!authenticated.test(p)){
+                waiting.remove(id);sent.remove(id);refreshed.remove(id);lastTransfer.remove(id);
+                Files.deleteIfExists(path(id,"request"));
+                continue;
+            }
             var reservation=grant(id,now);
             if(reservation!=null){
-                if(!Objects.equals(sent.get(id),reservation.expires())){
+                if(!Objects.equals(sent.get(id),reservation.expires()) || now-lastTransfer.getOrDefault(id,0L)>=3000){
+                    lastTransfer.put(id,now);
                     sent.put(id,reservation.expires());transfer.accept(p);
                 }
                 continue;
@@ -87,7 +103,7 @@ final class NetworkQueue implements Listener {
         if(loading.size()>=16)return null;
         if(loading.add(id)){
             try{
-                LuckPermsProvider.get().getUserManager().loadUser(id).whenComplete((user,error)->{
+                LuckPermsProvider.get().getUserManager().loadUser(id).orTimeout(3,java.util.concurrent.TimeUnit.SECONDS).whenComplete((user,error)->{
                     boolean priority=false;
                     if(error==null&&user!=null){
                         var permission=user.getCachedData().getPermissionData();
@@ -98,7 +114,7 @@ final class NetworkQueue implements Listener {
                             ||permission.checkPermission("larpers.anticheat.mod").asBoolean();
                     }
                     final boolean allowed=priority;
-                    Bukkit.getScheduler().runTask(plugin,()->{loading.remove(id);roles.put(id,new Role(allowed,System.currentTimeMillis()+15000));});
+                    Bukkit.getScheduler().runTask(plugin,()->{loading.remove(id);roles.put(id,new Role(allowed,System.currentTimeMillis()+(error==null?15000:1000)));});
                 });
             }catch(RuntimeException ex){loading.remove(id);roles.put(id,new Role(false,now+5000));}
         }
@@ -116,7 +132,7 @@ final class NetworkQueue implements Listener {
         try(var files=Files.newDirectoryStream(directory,"*.request")){
             for(Path file:files){UUID id=id(file,"request");if(id==null)continue;
                 Request request=request(id,now);
-                if(online.contains(id)||request==null){Files.deleteIfExists(file);Files.deleteIfExists(path(id,"position"));continue;}
+                if(online.contains(id)||request==null){Files.deleteIfExists(path(id,"position"));continue;}
                 if(!reserved.contains(id))requests.add(request);
             }
         }
@@ -130,14 +146,37 @@ final class NetworkQueue implements Listener {
             else remaining.add(request);
         }
         List<Request> queued=new ArrayList<>();
-        boolean earlierWaiting=false;
         for(Request request:remaining){
             Role role=role(request.id(),now);
-            if(!earlierWaiting&&role!=null&&MarketPolicy.canAdmit(occupied,false)){write(path(request.id(),"grant"),(now+GRANT_TTL)+" normal");occupied++;}
-            else{queued.add(request);earlierWaiting=true;}
+            if(role!=null&&occupied<capacity()){write(path(request.id(),"grant"),(now+GRANT_TTL)+" normal");occupied++;}
+            else queued.add(request);
         }
-        for(int i=0;i<queued.size();i++)write(path(queued.get(i).id(),"position"),(now+5000)+" "+(i+1)+" "+queued.size());
+        if(publishingPositions.compareAndSet(false,true)){
+            Bukkit.getScheduler().runTaskAsynchronously(plugin,()->{
+                try { publishPositions(queued,now); }
+                catch(IOException ex){plugin.getLogger().warning("Positions de la file indisponibles : "+ex.getMessage());}
+                finally { publishingPositions.set(false); }
+            });
+        }
         roles.entrySet().removeIf(e->e.getValue().expires()<now-60_000);
+    }
+
+    private void publishPositions(List<Request> queued,long now)throws IOException{
+        for(int i=0;i<queued.size();i++){
+            Path positionFile=path(queued.get(i).id(),"position");
+            String position=" "+(i+1)+" "+queued.size();
+            String previous="";
+            if(Files.exists(positionFile)) {
+                try { previous=Files.readString(positionFile); }
+                catch(NoSuchFileException ignored) { }
+            }
+            int separator=previous.indexOf(' ');
+            if(separator<0||!position.equals(previous.substring(separator))||
+                !previous.substring(0,separator).matches("[0-9]{1,15}")||
+                Long.parseLong(previous.substring(0,separator))<=now+1000) {
+                write(positionFile,(now+5000)+position);
+            }
+        }
     }
     @EventHandler(priority=EventPriority.HIGHEST)
     public void preLogin(AsyncPlayerPreLoginEvent e){
@@ -151,11 +190,12 @@ final class NetworkQueue implements Listener {
         Grant reservation=id==null?null:grant(id,System.currentTimeMillis());
         if(reservation==null){e.deny(net.kyori.adventure.text.Component.text("Passe par la file d'attente du Lobby Larry SMP."));return;}
         if(reservation.priority()&&MarketPolicy.canAdmit(Bukkit.getOnlinePlayers().size(),true))e.allow(true);
-        else if(Bukkit.getOnlinePlayers().size()>=LIMIT)e.deny(net.kyori.adventure.text.Component.text("SMP complet. Rejoins la file du Lobby."));
+        else if(Bukkit.getOnlinePlayers().size()>=capacity())e.deny(net.kyori.adventure.text.Component.text("SMP complet. Rejoins la file du Lobby."));
     }
     @EventHandler public void quit(PlayerQuitEvent e){
         if(!lobby)return;
         UUID id=e.getPlayer().getUniqueId();waiting.remove(id);refreshed.remove(id);
-        if(sent.remove(id)==null){try{Files.deleteIfExists(path(id,"request"));Files.deleteIfExists(path(id,"position"));}catch(IOException ignored){}}
+        sent.remove(id);lastTransfer.remove(id);
+        try{Files.deleteIfExists(path(id,"request"));Files.deleteIfExists(path(id,"position"));}catch(IOException ignored){}
     }
 }
