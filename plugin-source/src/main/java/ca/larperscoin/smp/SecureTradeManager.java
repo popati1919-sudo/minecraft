@@ -40,6 +40,14 @@ public final class SecureTradeManager implements Listener {
     private long lastSequence=0;
     private long nextSequence(){return lastSequence=Math.max(System.currentTimeMillis(),lastSequence+1);}
     private final Set<UUID> pendingBlocked=new HashSet<>();
+    private final Map<UUID,Long> lastTransaction=new HashMap<>();
+    private int lastTransactionTick=Integer.MIN_VALUE;
+    private boolean transactionBudget(Player... players){
+        int tick=Bukkit.getCurrentTick();long now=System.nanoTime();
+        if(lastTransactionTick==tick)return false;
+        for(Player p:players)if(now-lastTransaction.getOrDefault(p.getUniqueId(),now-250_000_000L)<250_000_000L)return false;
+        lastTransactionTick=tick;for(Player p:players)lastTransaction.put(p.getUniqueId(),now);return true;
+    }
     private static final class TradeHolder implements org.bukkit.inventory.InventoryHolder {
         Inventory inventory;
         @Override public Inventory getInventory(){return inventory;}
@@ -380,6 +388,7 @@ public final class SecureTradeManager implements Listener {
     }
     private void reconcileAbandonedJournals(){
         long cutoff=System.currentTimeMillis()-86400000L;
+        long retention=System.currentTimeMillis()-90L*86400000L;
         for(String name:List.of("trade-journal","commerce-journal")){
             var dir=plugin.getDataFolder().toPath().resolve(name);
             if(!java.nio.file.Files.isDirectory(dir))continue;
@@ -392,6 +401,15 @@ public final class SecureTradeManager implements Listener {
                     java.nio.file.Files.move(file,aborted.resolve(file.getFileName()));
                 }
             }catch(java.io.IOException ex){plugin.getLogger().warning("Nettoyage des journaux: "+ex.getMessage());}
+            for(String sub:List.of("completed","aborted")){
+                var archive=dir.resolve(sub);if(!java.nio.file.Files.isDirectory(archive))continue;
+                try(var files=java.nio.file.Files.newDirectoryStream(archive,"*.yml")){
+                    int deleted=0;for(var file:files){if(deleted>=100)break;
+                        String id=file.getFileName().toString().replace(".yml","");
+                        if(java.nio.file.Files.getLastModifiedTime(file).toMillis()<retention&&!economy.hasTradeCommit(id)&&!economy.commerceCommitted(id)){java.nio.file.Files.delete(file);deleted++;}
+                    }
+                }catch(java.io.IOException ex){plugin.getLogger().warning("Rétention journaux: "+ex.getMessage());}
+            }
         }
     }
     private void deliver(java.nio.file.Path file,org.bukkit.configuration.file.YamlConfiguration y,String side,Player p)throws java.io.IOException{
@@ -475,6 +493,7 @@ public final class SecureTradeManager implements Listener {
     }
     private boolean inventoryTransaction(Player p,ItemStack[] after,java.util.function.Predicate<String> commit){
         if(!economy.isEconomyPlayer(p)||pendingBlocked.contains(p.getUniqueId()))return false;
+        if(!transactionBudget(p)){msg(p,"Serveur occupé : attends un instant avant la prochaine transaction.");return false;}
         String tx=UUID.randomUUID().toString();
         var dir=plugin.getDataFolder().toPath().resolve("commerce-journal");
         var file=dir.resolve(tx+".yml");
@@ -504,6 +523,7 @@ public final class SecureTradeManager implements Listener {
         ItemStack[] afterA=simulate(a,s.a,s.b),afterB=simulate(b,s.b,s.a);
         if(afterA==null||afterB==null){cancel(s,"inventaire plein ou offre modifiée");return;}
         if(!conserves(a.getInventory().getStorageContents(),b.getInventory().getStorageContents(),afterA,afterB)){cancel(s,"conservation des objets invalide");return;}
+        if(!transactionBudget(a,b)){cancel(s,"serveur occupé, réessaie");return;}
         java.nio.file.Path file;
         try{file=journal(s,a,b,afterA,afterB);}
         catch(java.io.IOException ex){cancel(s,"journal de sécurité indisponible");return;}
@@ -541,6 +561,7 @@ public final class SecureTradeManager implements Listener {
     }
     void shutdown(){for(Session s:new HashSet<>(sessions.values()))cancel(s,"arrêt du serveur");}
     @EventHandler public void onQuit(PlayerQuitEvent e) {
+        lastTransaction.remove(e.getPlayer().getUniqueId());
         UUID id=e.getPlayer().getUniqueId();
         invitations.remove(id);
         Session s=session(id);
