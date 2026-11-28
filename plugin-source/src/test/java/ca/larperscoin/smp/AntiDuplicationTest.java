@@ -82,7 +82,24 @@ public final class AntiDuplicationTest {
         check(MarketPolicy.canAdmit(100,true),"staff bypass at capacity");
         check(MarketPolicy.canAdmit(105,true),"staff bypass above capacity");
     }
+    private static void idleMarketTests(){
+        long start=1_000_000L,interval=MarketPolicy.IDLE_MILLIS;
+        check(!MarketPolicy.idleDue(start+interval-1,start,0,0),"no rise before six hours");
+        check(MarketPolicy.idleDue(start+interval,start,0,0),"first six hours without purchase");
+        check(!MarketPolicy.idleDue(start+interval,start,start+1000,0),"purchase restarts inactivity");
+        check(!MarketPolicy.idleDue(start+interval+1,start,0,start+interval),"no repeated rise");
+        check(MarketPolicy.idleDue(start+2*interval,start,0,start+interval),"second idle period");
+        check(MarketPolicy.idlePrice(1,1)==1.01,"default one percent");
+        check(MarketPolicy.idlePrice(1.01,1)==1.0201,"compound idle rises");
+        check(MarketPolicy.idlePrice(0.01,1)==0.0101,"minimum price precise rise");
+        check(MarketPolicy.idlePrice(100,2)==102,"admin rate change");
+        check(MarketPolicy.idlePrice(100,0)==100,"zero disables rise");
+        check(MarketPolicy.idlePrice(900000,100)==1000000,"bounded growth");
+        check(!MarketPolicy.validIdleRate(-1)&&!MarketPolicy.validIdleRate(101)&&!MarketPolicy.validIdleRate(Double.NaN),"reject invalid rates");
+        check(!MarketPolicy.validIdleRate(0.00001)&&MarketPolicy.validIdleRate(0.0001),"four decimal rate");
+    }
     public static void main(String[] args)throws Exception{
+        idleMarketTests();
         marketAndQueueTests();
         receiptTests();recipeTests();itemTests();loadBudgetTests();
         check(AntiDuplication.units(0.1+0.2)==3000,"floating point rounding");
