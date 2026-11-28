@@ -7,6 +7,9 @@ author: Larry SMP
 description: "Plugin Larry SMP: économie, clans, quêtes, hôtel des ventes, modération et anti-triche."
 softdepend: [floodgate, GrimAC, LuckPerms]
 commands:
+  helps:
+    description: Ouvre le guide des commandes joueur de Larry SMP
+    usage: /helps
   ram:
     description: Régler la mémoire maximale de ce serveur Paper au prochain démarrage
     usage: /ram [GiB]

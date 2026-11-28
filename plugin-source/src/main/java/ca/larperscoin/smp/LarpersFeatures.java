@@ -126,7 +126,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         seedQuizQuestion("faces","Combien de faces possède un bloc standard?","6",List.of("4","6","8"));
         seedQuizQuestion("creeper","Quel mob explose près du joueur?","creeper",List.of("creeper","zombie","squelette"));
         save();
-        for (String cmd : List.of("clan","quest","quests","succes","top","admin","rank","vanish","invsee","freeze","staffchat","ah","trade","check","shop","sell")) {
+        for (String cmd : List.of("helps","clan","quest","quests","succes","top","admin","rank","vanish","invsee","freeze","staffchat","ah","trade","check","shop","sell")) {
             PluginCommand c = plugin.getCommand(cmd);
             if (c != null) { c.setExecutor(this); c.setTabCompleter(this); }
         }
@@ -548,6 +548,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] a) {
         String c = command.getName().toLowerCase(Locale.ROOT);
         if(sender instanceof Player p&&!core.authenticatedPlayer(p)){msg(sender,"Authentification ou récupération requise.");return true;}
+        if(c.equals("helps")){showPlayerGuide(sender);return true;}
         if(sender instanceof Player p&&plugin.getConfig().getBoolean("network.auth-only",false)){msg(p,"Rejoins le SMP pour utiliser cette commande.");return true;}
         if(sender instanceof Player p&&Set.of("clan","quest","quests","ah","shop","sell","trade").contains(c)&&!core.isEconomyPlayer(p)){msg(p,"Action réservée aux joueurs en survie.");return true;}
         try {
@@ -676,6 +677,25 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Serveur et RAM§r\n\n/ram : consulter\n/ram 9 : limite au prochain démarrage SMP.\n/admin ip larry-smp.ca Larry SMP : adresse TAB.\n\nDashboard : port 8765.",
             "§2File et sauvegardes§r\n\n100 places normales.\nOWNER, ADMIN et MOD : priorité après connexion.\n\nAvant une mise à jour : arrêter le réseau et sauvegarder mondes, inventaires et plugins."
         );
+    }
+    private void showPlayerGuide(CommandSender sender){
+        List<String> pages=List.of(
+            "§2Larry SMP§r\n\n/helps : ce guide\n/register <mdp> : créer ton compte\n/login <mdp> : connexion\n\nAu lobby, utilise la boussole pour rejoindre le SMP.\n/help : commandes disponibles sur ce serveur.",
+            "§2Argent§r\n\n/balance, /bal ou /money : ton solde\n/pay <joueur> <montant> : payer\n/history : tes opérations\n/baltop : fortunes\n/top : classements",
+            "§2Boutique§r\n\n/shop : parcourir\n/shop search <mot>\n/shop buy <objet> [quantité]\n/shop sell [quantité] : vendre en main\n/sell : menu de vente\n/sell all : tout vendre avec confirmation",
+            "§2Hôtel des ventes§r\n\n/ah ou /ah list : annonces\n/ah search <mot>\n/ah search clear\n/ah sell <prix> : proposer l’objet en main\n/ah buy <id> : acheter\n/ah cancel <id> : retirer ton annonce",
+            "§2Échanges et primes§r\n\n/trade <joueur> : inviter\n/trade accept\n/trade cancel\n\n/bounty ou /bounty list : primes\n/bounty <joueur> <montant> : ajouter une prime",
+            "§2Loterie et quêtes§r\n\n/lottery menu ou /lottery pot\n/lottery buy <1-1000>\n/quest ou /quests\n/quests claim\n/quests weekly [claim]\n/succes ou /success\n/check : progrès du chunk",
+            "§2Clans§r\n\n/clan : menu\n/clan create <nom>\n/clan join <nom>\n/clan leave\n/clan info, stats ou level\n/clan top ou leaderboard\n/clan allies : alliés",
+            "§2Banque et coffre§r\n\n/clan bank : solde\n/clan bank deposit <montant>\n/clan chest : ouvrir\n/clan chest upgrade : agrandir\n\nChef ou officier :\n/clan bank withdraw <montant>\n/clan audit",
+            "§2Gestion du clan§r\n\nChef ou officier :\n/clan invite <joueur>\n\nChef :\n/clan transfer <joueur>\n/clan role <joueur> <officer|member>\n/clan disband confirm",
+            "§2Alliances du chef§r\n\n/clan allies request <clan>\n/clan allies accept <clan>\n/clan allies remove <clan>"
+        );
+        if(!(sender instanceof Player player)){pages.forEach(sender::sendMessage);return;}
+        ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
+        var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
+        meta.setTitle("Guide du joueur");meta.setAuthor("Larry SMP");
+        meta.setPages(pages);book.setItemMeta(meta);player.openBook(book);
     }
     private void openAdminGuide(Player p){
         ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
@@ -2550,6 +2570,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
     }
     @Override public List<String> onTabComplete(CommandSender s,Command c,String alias,String[] a) {
+        if(c.getName().equalsIgnoreCase("sell") && a.length==1 && "all".startsWith(a[0].toLowerCase(Locale.ROOT)))return List.of("all");
         if(c.getName().equalsIgnoreCase("trade") && a.length==1) {
             List<String> options=new ArrayList<>(List.of("accept","cancel"));
             Bukkit.getOnlinePlayers().stream().filter(p->!p.equals(s)).map(Player::getName).forEach(options::add);
