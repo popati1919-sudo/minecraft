@@ -194,7 +194,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
         return core.initChest(clanBankId(clan),Arrays.asList(legacy),level);
     }
-    private int chestLevel(String clan){return core.chestLevel(clanBankId(clan),db.getInt(clanPath(clan)+".chest-level",db.contains(clanPath(clan)+".chest")?7:1));}
+    private int paidChestLevel(String clan){return core.chestLevel(clanBankId(clan),db.getInt(clanPath(clan)+".chest-level",db.contains(clanPath(clan)+".chest")?7:1));}
+    private int chestLevel(String clan){return ClanSkills.capacityLevel(paidChestLevel(clan),skillRank(clan,ClanSkills.Skill.STORAGE));}
     private void renderChest(ClanChestHolder holder){
         ItemStack[] items=core.chestItems(clanBankId(holder.clan));
         int unlocked=AntiDuplication.capacity(chestLevel(holder.clan));
@@ -283,9 +284,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         inv.setItem(14,item(Material.CHEST,"Coffre partagé","1 emplacement disponible au départ","/clan chest"));
         String own=clanOf(p.getUniqueId());
         int chestLevel=own==null?1:chestLevel(own);
-        double upgradePrice=250.0*Math.pow(2,chestLevel-1);
+        double upgradePrice=250.0*Math.pow(2,(own==null?1:paidChestLevel(own))-1);
         inv.setItem(15,item(Material.ANVIL,"Améliorer le coffre","Capacité actuelle: "+(chestLevel==1?1:(chestLevel-1)*9)+"/54","Prochaine amélioration: "+upgradePrice+" Larry","Clique pour payer et agrandir"));
         inv.setItem(16,item(Material.EMERALD,"Classement","/clan top"));
+        inv.setItem(11,item(Material.ENCHANTED_BOOK,"Compétences",own==null?"":skillPoints(own)+" point(s) disponible(s)","/clan skills"));
         inv.setItem(22,item(Material.BARRIER,"Fermer"));
         LpcMenuTheme.frame(inv);
         p.openInventory(inv);
@@ -781,7 +783,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(a.length!=2||own!=null){msg(p,"Usage : /clan join <nom> (sans clan)");return true;}
                 String n=a[1].toLowerCase(Locale.ROOT);
                 if(!n.equals(db.getString("invites."+id(p)))||!db.contains(clanPath(n))||db.getLong("invite-expires."+id(p))<=System.currentTimeMillis()){msg(p,"Aucune invitation valide pour ce clan.");return true;}
-                String snapshot=db.saveToString();List<String> m=db.getStringList(clanPath(n)+".members");if(m.size()>=100){msg(p,"Clan complet (100 membres).");return true;}if(!m.contains(id(p)))m.add(id(p));db.set(clanPath(n)+".members",m);db.set("clan-members."+id(p),n);db.set(clanPath(n)+".roles."+id(p),"member");db.set("invites."+id(p),null);if(!saveClanChange(p,snapshot))return true;msg(p,"Tu as rejoint le clan.");return true;
+                String snapshot=db.saveToString();List<String> m=db.getStringList(clanPath(n)+".members");if(m.size()>=ClanSkills.members(skillRank(n,ClanSkills.Skill.RECRUIT))){msg(p,"Clan complet ("+ClanSkills.members(skillRank(n,ClanSkills.Skill.RECRUIT))+" membres).");return true;}if(!m.contains(id(p)))m.add(id(p));db.set(clanPath(n)+".members",m);db.set("clan-members."+id(p),n);db.set(clanPath(n)+".roles."+id(p),"member");db.set("invites."+id(p),null);if(!saveClanChange(p,snapshot))return true;msg(p,"Tu as rejoint le clan.");return true;
             }
             case "leave" -> {
                 if(own==null){msg(p,"Tu n'as pas de clan.");return true;}
@@ -817,10 +819,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 }
                 db.set(path,null);if(!saveClanChange(p,snapshot))return true;clanChests.remove(own);clanChestUsers.remove(own);msg(p,"Clan dissous. Les membres ont été retirés.");return true;
             }
+            case "skills" -> {return clanSkillsCommand(p,own,a);}
             case "info","stats","level" -> {
                 if(own==null){msg(p,"Tu n'as pas de clan.");return true;}
                 String path=clanPath(own);int level=Math.max(1,db.getInt(path+".level",1));
-                msg(p,db.getString(path+".name")+" | membres: "+db.getStringList(path+".members").size()+" | niveau "+level+" | XP "+db.getInt(path+".xp",0)+"/"+(level*100)+" | banque "+clanBank(own)+" Larry");
+                msg(p,clanDisplay(own)+" | points de compétence: "+skillPoints(own)+" | membres: "+db.getStringList(path+".members").size()+" | niveau "+level+" | XP "+db.getInt(path+".xp",0)+"/"+(level*100)+" | banque "+clanBank(own)+" Larry");
                 msg(p,"Ton rôle: "+db.getString(path+".roles."+id(p),"member"));return true;
             }
             case "role" -> {
@@ -840,6 +843,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(!Double.isFinite(v)||v<0.0001||java.math.BigDecimal.valueOf(v).stripTrailingZeros().scale()>4){msg(p,"Montant invalide (4 décimales maximum).");return true;}
                 boolean deposit=a[1].equalsIgnoreCase("deposit");
                 if(!deposit&&!a[1].equalsIgnoreCase("withdraw")){msg(p,"Utilise deposit ou withdraw.");return true;}
+                if(deposit&&clanBank(own)+v>ClanSkills.bankLimit(skillRank(own,ClanSkills.Skill.TREASURER))){msg(p,"Plafond de banque atteint. Améliore Trésorier.");return true;}
                 if(!deposit&&!clanLeaderOrOfficer(p,own)){msg(p,"Retrait réservé au chef et aux officiers.");return true;}
                 if(!core.changeClanBank(clanBankId(own),db.getDouble(path),p.getUniqueId(),v,deposit)){msg(p,"Opération annulée : fonds insuffisants ou sauvegarde impossible.");return true;}
                 msg(p,"Opération effectuée. Banque : "+formatShopPrice(clanBank(own))+" Larry.");return true;
@@ -858,10 +862,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(!prepareChest(own)){msg(p,"Coffre indisponible; contacte un admin.");return true;}
                 if(a.length>1&&a[1].equalsIgnoreCase("upgrade")){
                     if(clanChestUsers.containsKey(own)){msg(p,"Ferme le coffre avant de l'améliorer.");return true;}
-                    int level=chestLevel(own);if(level>=7){msg(p,"Coffre déjà au maximum (54).");return true;}
+                    int level=paidChestLevel(own);if(chestLevel(own)>=7){msg(p,"Coffre déjà au maximum (54).");return true;}
                     double price=250*Math.pow(2,level-1);
                     if(!core.upgradeChest(clanBankId(own),p.getUniqueId(),level,price)){msg(p,"Amélioration annulée : fonds ou sauvegarde insuffisants.");return true;}
-                    msg(p,"Coffre amélioré à "+AntiDuplication.capacity(level+1)+" emplacements.");return true;
+                    msg(p,"Coffre amélioré à "+AntiDuplication.capacity(chestLevel(own))+" emplacements.");return true;
                 }
                 UUID user=clanChestUsers.get(own);
                 if(user!=null&&!user.equals(p.getUniqueId())&&Bukkit.getPlayer(user)!=null){msg(p,"Coffre déjà utilisé.");return true;}
@@ -891,6 +895,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     if(db.getLong("alliance-requests."+own+"."+other,0L)<=System.currentTimeMillis()){msg(p,"Aucune demande de ce clan.");return true;}
                     List<String> mine=db.getStringList(ap), theirs=db.getStringList(clanPath(other)+".allies");
                     String snapshot=db.saveToString();
+                    if((!mine.contains(other)&&mine.size()>=ClanSkills.alliances(skillRank(own,ClanSkills.Skill.DIPLOMAT)))||(!theirs.contains(own)&&theirs.size()>=ClanSkills.alliances(skillRank(other,ClanSkills.Skill.DIPLOMAT)))){msg(p,"Limite d’alliances atteinte. Améliore Diplomate.");return true;}
                     if(!mine.contains(other))mine.add(other);if(!theirs.contains(own))theirs.add(own);
                     db.set(ap,mine);db.set(clanPath(other)+".allies",theirs);db.set("alliance-requests."+own+"."+other,null);if(!saveClanChange(p,snapshot))return true;msg(p,"Alliance bilatérale créée.");return true;
                 }
@@ -923,7 +928,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         if(!core.isEconomyPlayer(p))return;
         db.set(questPath(false,p,objective),db.getInt(questPath(false,p,objective),0)+1);
         db.set(questPath(true,p,objective),db.getInt(questPath(true,p,objective),0)+1);
-        addClanXp(p,1);
+        ClanSkills.Skill skill=switch(objective){case "crops"->ClanSkills.Skill.FARMER;case "fish"->ClanSkills.Skill.FISHER;default->null;};
+        addClanXp(p,1,skill);recordClanQuest(p,objective);
         saveSoon();
     }
 
@@ -1271,17 +1277,20 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         LpcMenuTheme.frame(inv);
         p.openInventory(inv);
     }
-    private void addClanXp(Player p,int amount) {
-        String clan=clanOf(p.getUniqueId());
-        if(clan==null) return;
-        String path=clanPath(clan);
-        int level=Math.max(1,db.getInt(path+".level",1));
-        long xp=Math.max(0,db.getLong(path+".xp",0))+Math.max(0,amount);
-        level=Math.min(1000000,level);xp=Math.min(xp,100000000L);
-        while(level<1000000&&xp>=level*100L){xp-=level*100L;level++;}
-        xp=Math.min(xp,level*100L-1);
-        db.set(path+".xp",xp);
-        db.set(path+".level",level);
+    private void addClanXp(Player p,int amount,ClanSkills.Skill skill){
+        if(!core.isEconomyPlayer(p))return;
+        String clan=clanOf(p.getUniqueId());if(clan==null)return;
+        addClanXpTenths(clan,ClanSkills.xpTenths(amount,skill==null?0:skillRank(clan,skill)));
+    }
+    private void addClanBonus(Player p,ClanSkills.Skill skill){
+        if(!core.isEconomyPlayer(p))return;String clan=clanOf(p.getUniqueId());if(clan!=null)addClanXpTenths(clan,skillRank(clan,skill));
+    }
+    private void addClanXpTenths(String clan,long amount){
+        String path=clanPath(clan);int level=Math.max(1,Math.min(1000000,db.getInt(path+".level",1)));
+        long xp=Math.max(0,db.getLong(path+".xp",0))*10+Math.max(0,Math.min(9,db.getInt(path+".xp-tenths",0)))+Math.max(0,amount);
+        xp=Math.min(xp,1_000_000_000L);
+        while(level<1000000&&xp>=level*1000L){xp-=level*1000L;level++;}
+        xp=Math.min(xp,level*1000L-1);db.set(path+".xp",xp/10);db.set(path+".xp-tenths",xp%10);db.set(path+".level",level);
     }
     private static boolean isChestLock(ItemStack st){return st.getType()==Material.GRAY_STAINED_GLASS_PANE && st.hasItemMeta() && "Emplacement verrouillé".equals(ChatColor.stripColor(st.getItemMeta().getDisplayName()));}
     private boolean clanLeaderOrOfficer(Player p,String clan) {
@@ -1436,7 +1445,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return;
         } else if(b.getType().name().endsWith("_LOG") && !b.getType().name().startsWith("STRIPPED_") &&
             p.getInventory().getItemInMainHand().getType().name().endsWith("_AXE")) {
-            generalProgress(p,"logs-chopped");
+            generalProgress(p,"logs-chopped");addClanBonus(p,ClanSkills.Skill.LUMBERJACK);recordClanQuest(p,"wood");
         }
         if(b.getBlockData() instanceof Ageable age && age.getAge()>=age.getMaximumAge()) {
             progressQuest(p,"crops");
@@ -1447,6 +1456,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             db.set("achievement-block-history."+loc,id(p)+(usedPickaxe?"|pickaxe":"|other"));
             saveSoon();
             if(usedPickaxe) {
+                addClanBonus(p,ClanSkills.Skill.MINER);recordClanQuest(p,"mining");
                 addAchievementProgress(p,"blocks-mined",1);
                 if(b.getY()<=b.getWorld().getMinHeight()+5 || hasNoMineableBlocksBelow(b.getWorld(),b.getX(),b.getY(),b.getZ())) {
                     org.bukkit.World world=b.getWorld();int x=b.getX(),z=b.getZ();
@@ -1470,6 +1480,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return;
         }
         db.set(path,now);
+        String kc=clanOf(killer.getUniqueId()),vc=clanOf(victim.getUniqueId());
+        if(kc!=null&&!kc.equals(vc)&&(vc==null||!db.getStringList(clanPath(kc)+".allies").contains(vc))){addClanXp(killer,10,ClanSkills.Skill.WARRIOR);recordClanQuest(killer,"pvp");}
         addAchievementProgress(killer,"player-kills",1);
         saveSoon();
     }
@@ -1790,7 +1802,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             ItemMeta meta=stack.getItemMeta();
             meta.setLore(List.of("§aAchat  §f"+formatShopPrice(shopBuyPrice(entry.getKey()))+" Larry / unité",
                 safeSale(entry.getKey())?"§6Vente brute  §f"+formatShopPrice(shopSellPrice(entry.getKey()))+" Larry / unité":"§cVente temporairement suspendue (anti-arbitrage)",
-                "§7Taxe de vente : "+formatShopPrice(saleTaxPercent())+" %","§7Choisir la quantité…"));
+                "§7Taxe de vente : "+formatShopPrice(ClanSkills.tax(saleTaxPercent(),skillRank(clanOf(p.getUniqueId()),ClanSkills.Skill.MERCHANT)))+" %","§7Choisir la quantité…"));
             stack.setItemMeta(meta);
             inv.setItem(9+i-start,stack);
         }
@@ -2026,22 +2038,25 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return gross-tax;
     }
 
-    private double shopProceeds(String key,int quantity) {
+    private double shopProceeds(Player player,String key,int quantity) {
         if(!safeSale(key))return 0;
-        return MarketPolicy.net(saleNet(Math.round(shopSellPrice(key)*quantity*10000)/10000.0),quantity);
+        double gross=Math.round(shopSellPrice(key)*quantity*10000)/10000.0;
+        double rate=ClanSkills.tax(saleTaxPercent(),skillRank(clanOf(player.getUniqueId()),ClanSkills.Skill.MERCHANT));
+        double tax=java.math.BigDecimal.valueOf(gross).multiply(java.math.BigDecimal.valueOf(rate)).movePointLeft(2).setScale(4,java.math.RoundingMode.HALF_UP).doubleValue();
+        return MarketPolicy.net(gross-tax,quantity);
     }
 
-    private boolean sellStack(Player p,int inventorySlot,int amount){if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return false;}ItemStack stack=p.getInventory().getItem(inventorySlot);if(stack==null||stack.getType().isAir()||amount<1||amount>stack.getAmount()){msg(p,"Quantité invalide ou aucun objet vendable.");return false;}String k=stack.getType().name().toLowerCase(Locale.ROOT);if(!SHOP.containsKey(k)||SHOP_BLOCKED.contains(stack.getType())||SHOP_BLOCKED_NAMES.contains(stack.getType().name())||k.contains("netherite")){msg(p,"Cet objet ne peut pas être vendu.");return false;}if(stack.hasItemMeta()){msg(p,"Les objets renommés ou enchantés ne sont pas acceptés.");return false;}if(!safeSale(k)){msg(p,"Vente suspendue pour éviter un arbitrage sous le prix minimum.");return false;}double total=shopProceeds(k,amount);if(total<=0||!Double.isFinite(core.balance(p.getUniqueId())+total)){msg(p,"Vente impossible.");return false;}int left=stack.getAmount()-amount;ItemStack[] after=p.getInventory().getStorageContents();if(left<=0)after[inventorySlot]=null;else {after[inventorySlot]=stack.clone();after[inventorySlot].setAmount(left);}if(!tradeManager.shopSale(p,after,total,Map.of(k,(long)amount),"SHOP_SELL")){msg(p,"Vente non confirmée.");return false;}reconcileSales();db.set("market.sales-count",db.getLong("market.sales-count",0L)+1);List<Map<String,Object>> h=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> r=new LinkedHashMap<>();for(var x:old.entrySet())r.put(String.valueOf(x.getKey()),x.getValue());h.add(r);}Map<String,Object> row=new LinkedHashMap<>();row.put("type","VENTE");row.put("item",k);row.put("amount",amount);row.put("total",total);row.put("player",p.getName());row.put("time",System.currentTimeMillis());h.add(0,row);if(h.size()>100)h=new ArrayList<>(h.subList(0,100));db.set("market.history",h);save();msg(p,"Vente: "+amount+" x "+k+" pour "+formatShopPrice(total)+" Larry. Prix mis à jour dans "+marketTimeLeft()+".");return true;}
+    private boolean sellStack(Player p,int inventorySlot,int amount){if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return false;}ItemStack stack=p.getInventory().getItem(inventorySlot);if(stack==null||stack.getType().isAir()||amount<1||amount>stack.getAmount()){msg(p,"Quantité invalide ou aucun objet vendable.");return false;}String k=stack.getType().name().toLowerCase(Locale.ROOT);if(!SHOP.containsKey(k)||SHOP_BLOCKED.contains(stack.getType())||SHOP_BLOCKED_NAMES.contains(stack.getType().name())||k.contains("netherite")){msg(p,"Cet objet ne peut pas être vendu.");return false;}if(stack.hasItemMeta()){msg(p,"Les objets renommés ou enchantés ne sont pas acceptés.");return false;}if(!safeSale(k)){msg(p,"Vente suspendue pour éviter un arbitrage sous le prix minimum.");return false;}double total=shopProceeds(p,k,amount);if(total<=0||!Double.isFinite(core.balance(p.getUniqueId())+total)){msg(p,"Vente impossible.");return false;}int left=stack.getAmount()-amount;ItemStack[] after=p.getInventory().getStorageContents();if(left<=0)after[inventorySlot]=null;else {after[inventorySlot]=stack.clone();after[inventorySlot].setAmount(left);}if(!tradeManager.shopSale(p,after,total,Map.of(k,(long)amount),"SHOP_SELL")){msg(p,"Vente non confirmée.");return false;}reconcileSales();db.set("market.sales-count",db.getLong("market.sales-count",0L)+1);List<Map<String,Object>> h=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> r=new LinkedHashMap<>();for(var x:old.entrySet())r.put(String.valueOf(x.getKey()),x.getValue());h.add(r);}Map<String,Object> row=new LinkedHashMap<>();row.put("type","VENTE");row.put("item",k);row.put("amount",amount);row.put("total",total);row.put("player",p.getName());row.put("time",System.currentTimeMillis());h.add(0,row);if(h.size()>100)h=new ArrayList<>(h.subList(0,100));db.set("market.history",h);save();msg(p,"Vente: "+amount+" x "+k+" pour "+formatShopPrice(total)+" Larry. Prix mis à jour dans "+marketTimeLeft()+".");return true;}
     private boolean sellShop(Player p,int amount){return sellStack(p,p.getInventory().getHeldItemSlot(),amount);}
     private boolean isSellable(ItemStack stack){if(stack==null||stack.getType().isAir())return false;String k=stack.getType().name().toLowerCase(Locale.ROOT);return SHOP.containsKey(k)&&safeSale(k)&&!SHOP_BLOCKED.contains(stack.getType())&&!SHOP_BLOCKED_NAMES.contains(stack.getType().name())&&!k.contains("netherite")&&!stack.hasItemMeta();}
     private double sellAllValue(Player p) {
         long cents=0;
         for(ItemStack stack:p.getInventory().getStorageContents()) {
-            if(isSellable(stack)) cents+=Math.round(shopProceeds(stack.getType().name().toLowerCase(Locale.ROOT),stack.getAmount())*10000);
+            if(isSellable(stack)) cents+=Math.round(shopProceeds(p,stack.getType().name().toLowerCase(Locale.ROOT),stack.getAmount())*10000);
         }
         return cents/10000.0;
     }
-    private void openSellMenu(Player p){Inventory inv=menu(54,"Larry | Vendre");LarryMenuHolder holder=(LarryMenuHolder)inv.getHolder();holder.snapshot=Arrays.stream(p.getInventory().getStorageContents()).map(x->x==null?null:x.clone()).toArray(ItemStack[]::new);holder.quotes=new double[36];int shown=0;for(int slot=0;slot<36;slot++){ItemStack stack=p.getInventory().getItem(slot);if(!isSellable(stack))continue;holder.quotes[slot]=shopProceeds(stack.getType().name().toLowerCase(Locale.ROOT),stack.getAmount());ItemStack display=stack.clone();ItemMeta meta=display.getItemMeta();if(meta!=null){List<String> lore=meta.hasLore()?new ArrayList<>(meta.getLore()):new ArrayList<>();String k=stack.getType().name().toLowerCase(Locale.ROOT);lore.add(ChatColor.GRAY+"Quantité: "+stack.getAmount());lore.add(ChatColor.GOLD+"Net après taxe: "+formatShopPrice(shopProceeds(k,stack.getAmount()))+" Larry");lore.add(ChatColor.YELLOW+"Clique pour vendre cette pile");meta.setLore(lore);display.setItemMeta(meta);}inv.setItem(slot,display);shown++;}inv.setItem(45,item(Material.GOLD_INGOT,"Vendre tout","Net après taxe: "+formatShopPrice(sellAllValue(p))+" Larry","Une confirmation sera demandée"));inv.setItem(49,item(Material.BARRIER,"Fermer"));inv.setItem(53,item(Material.SUNFLOWER,"Actualiser",shown+" pile(s) vendable(s)"));p.openInventory(inv);}
+    private void openSellMenu(Player p){Inventory inv=menu(54,"Larry | Vendre");LarryMenuHolder holder=(LarryMenuHolder)inv.getHolder();holder.snapshot=Arrays.stream(p.getInventory().getStorageContents()).map(x->x==null?null:x.clone()).toArray(ItemStack[]::new);holder.quotes=new double[36];int shown=0;for(int slot=0;slot<36;slot++){ItemStack stack=p.getInventory().getItem(slot);if(!isSellable(stack))continue;holder.quotes[slot]=shopProceeds(stack.getType().name().toLowerCase(Locale.ROOT),stack.getAmount());ItemStack display=stack.clone();ItemMeta meta=display.getItemMeta();if(meta!=null){List<String> lore=meta.hasLore()?new ArrayList<>(meta.getLore()):new ArrayList<>();String k=stack.getType().name().toLowerCase(Locale.ROOT);lore.add(ChatColor.GRAY+"Quantité: "+stack.getAmount());lore.add(ChatColor.GOLD+"Net après taxe: "+formatShopPrice(shopProceeds(p,k,stack.getAmount()))+" Larry");lore.add(ChatColor.YELLOW+"Clique pour vendre cette pile");meta.setLore(lore);display.setItemMeta(meta);}inv.setItem(slot,display);shown++;}inv.setItem(45,item(Material.GOLD_INGOT,"Vendre tout","Net après taxe: "+formatShopPrice(sellAllValue(p))+" Larry","Une confirmation sera demandée"));inv.setItem(49,item(Material.BARRIER,"Fermer"));inv.setItem(53,item(Material.SUNFLOWER,"Actualiser",shown+" pile(s) vendable(s)"));p.openInventory(inv);}
     private final Map<UUID,ItemStack[]> saleSnapshots=new HashMap<>();
     private final Map<UUID,Double> saleQuotes=new HashMap<>();
     private void openSellAllConfirmation(Player p){double total=sellAllValue(p);saleSnapshots.put(p.getUniqueId(),Arrays.stream(p.getInventory().getStorageContents()).map(x->x==null?null:x.clone()).toArray(ItemStack[]::new));saleQuotes.put(p.getUniqueId(),total);Inventory inv=menu(27,"Larry | Confirmer vente totale");inv.setItem(11,item(Material.LIME_CONCRETE,"CONFIRMER","Vendre tous les objets admissibles","Net après taxe: "+total+" Larry","Cette action est irréversible"));inv.setItem(15,item(Material.RED_CONCRETE,"ANNULER","Ne rien vendre"));inv.setItem(13,item(Material.GOLD_INGOT,"Résumé","Net après taxe: "+total+" Larry","Les objets renommés/enchantés et interdits sont ignorés"));p.openInventory(inv);}
@@ -2057,7 +2072,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         for(int slot=0;slot<after.length;slot++){
             ItemStack stack=after[slot];if(!isSellable(stack))continue;
             String key=stack.getType().name().toLowerCase(Locale.ROOT);int amount=stack.getAmount();
-            double price=shopProceeds(key,amount);if(!Double.isFinite(price)||price<=0)continue;
+            double price=shopProceeds(p,key,amount);if(!Double.isFinite(price)||price<=0)continue;
             sold+=amount;piles++;units+=Math.round(price*10000);
             quantities.merge(key,(long)amount,Long::sum);after[slot]=null;
             Map<String,Object> row=new LinkedHashMap<>();row.put("type","VENTE");row.put("item",key);row.put("amount",amount);row.put("total",price);row.put("player",p.getName());row.put("time",System.currentTimeMillis());history.add(0,row);
@@ -2352,7 +2367,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             e.setCancelled(true);
             if(!(e.getWhoClicked() instanceof Player seller)||e.getRawSlot()<0||e.getRawSlot()>=e.getView().getTopInventory().getSize())return;
             int slot=e.getRawSlot();if(slot==45){openSellAllConfirmation(seller);return;}if(slot==49){seller.closeInventory();return;}if(slot==53){openSellMenu(seller);return;}
-            if(slot>=0&&slot<36){nextMenuAction(seller,menuHolder.inventory,()->{ItemStack stack=seller.getInventory().getItem(slot);if(!isSellable(stack)||!Objects.equals(menuHolder.snapshot[slot],stack)||Double.compare(menuHolder.quotes[slot],shopProceeds(stack.getType().name().toLowerCase(Locale.ROOT),stack.getAmount()))!=0){msg(seller,"Objet ou prix modifié. Confirme à nouveau.");openSellMenu(seller);return;}sellStack(seller,slot,stack.getAmount());openSellMenu(seller);});}return;
+            if(slot>=0&&slot<36){nextMenuAction(seller,menuHolder.inventory,()->{ItemStack stack=seller.getInventory().getItem(slot);if(!isSellable(stack)||!Objects.equals(menuHolder.snapshot[slot],stack)||Double.compare(menuHolder.quotes[slot],shopProceeds(seller,stack.getType().name().toLowerCase(Locale.ROOT),stack.getAmount()))!=0){msg(seller,"Objet ou prix modifié. Confirme à nouveau.");openSellMenu(seller);return;}sellStack(seller,slot,stack.getAmount());openSellMenu(seller);});}return;
         }
         if(title.equals("Larry | Confirmer vente totale")) {
             e.setCancelled(true);
@@ -2422,7 +2437,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             if(!(e.getWhoClicked() instanceof Player viewer)) return;
             if(e.getRawSlot()==22) { viewer.closeInventory();return; }
             if(title.equals("Larry | Clan")) {
-                String command=switch(e.getRawSlot()) { case 10 -> "clan info";case 12 -> "clan bank";case 14 -> "clan chest";case 15 -> "clan chest upgrade";case 16 -> "clan top";default -> null; };
+                String command=switch(e.getRawSlot()) { case 10 -> "clan info";case 11 -> "clan skills";case 12 -> "clan bank";case 14 -> "clan chest";case 15 -> "clan chest upgrade";case 16 -> "clan top";default -> null; };
                 if(command!=null){viewer.closeInventory();viewer.performCommand(command);}
             } else {
                 String command=switch(e.getRawSlot()) { case 11 -> "quests claim";case 15 -> "quests weekly claim";default -> null; };
@@ -2584,7 +2599,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         if(c.getName().equalsIgnoreCase("admin")&&a.length==3&&a[0].equalsIgnoreCase("event")&&a[1].equalsIgnoreCase("start"))return List.of("melange","quiz","calcul","reaction");
         if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("reset"))
             return Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
-        if(c.getName().equalsIgnoreCase("clan")&&a.length==1)return List.of("create","invite","join","leave","transfer","disband","info","role","bank","top","allies","level","chest","audit","stats","leaderboard").stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
+        if(c.getName().equalsIgnoreCase("clan")&&a.length==1)return List.of("create","invite","join","leave","transfer","disband","info","role","bank","top","allies","level","chest","audit","stats","leaderboard","skills").stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
         if(c.getName().equalsIgnoreCase("clan")&&a.length==2&&a[0].equalsIgnoreCase("invite")) {
             return Bukkit.getOnlinePlayers().stream()
                     .filter(target->!target.getUniqueId().equals(s instanceof Player player?player.getUniqueId():null))
