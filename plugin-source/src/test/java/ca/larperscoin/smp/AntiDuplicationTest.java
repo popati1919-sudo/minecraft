@@ -120,6 +120,14 @@ public final class AntiDuplicationTest {
     }
     public static void main(String[] args)throws Exception{
         clanSkillTests();
+        check(ClanSkills.sameClan("clan-a","clan-a"),"same clan identity");
+        check(!ClanSkills.sameClan("clan-a","clan-b")&&!ClanSkills.sameClan(null,null),"stale or missing clan identity rejected");
+        check(ClanSkills.chestQuoteValid(1,3,250,1,3,250,false),"valid chest quote");
+        check(!ClanSkills.chestQuoteValid(1,3,250,2,4,500,false),"stale paid rank");
+        check(!ClanSkills.chestQuoteValid(1,3,250,1,4,250,false),"storage skill changed quote");
+        check(!ClanSkills.chestQuoteValid(1,3,250,1,3,250,true),"busy chest");
+        check(!ClanSkills.chestQuoteValid(1,7,250,1,7,250,false),"full chest");
+        check(!ClanSkills.chestQuoteValid(1,3,250,1,3,500,false),"changed price");
         idleMarketTests();
         marketAndQueueTests();
         receiptTests();recipeTests();itemTests();loadBudgetTests();
