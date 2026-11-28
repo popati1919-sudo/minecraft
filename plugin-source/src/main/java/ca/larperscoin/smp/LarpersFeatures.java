@@ -50,6 +50,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private final Set<String> playerPlacedBlocks = new HashSet<>();
     private final Map<String, Inventory> clanChests = new HashMap<>();
     private final Map<String, UUID> clanChestUsers = new HashMap<>();
+    private static final class LarryMenuHolder implements InventoryHolder {
+        final String title; Inventory inventory; ItemStack[] snapshot; double[] quotes; ItemStack offered; int offeredSlot;
+        LarryMenuHolder(String title){this.title=title;}
+        @Override public Inventory getInventory(){return inventory;}
+    }
+    private Inventory menu(int size,String title){LarryMenuHolder holder=new LarryMenuHolder(title);holder.inventory=Bukkit.createInventory(holder,size,title);return holder.inventory;}
+    private void nextMenuAction(Player p,Inventory inv,Runnable action){Bukkit.getScheduler().runTask(plugin,()->{if(core.authenticatedPlayer(p)&&p.getOpenInventory().getTopInventory()==inv)action.run();});}
     private static final class ClanChestHolder implements InventoryHolder {
         final String clan; final UUID viewer; Inventory inventory;
         ClanChestHolder(String clan,UUID viewer){this.clan=clan;this.viewer=viewer;}
@@ -234,7 +241,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         it.setItemMeta(meta); return it;
     }
     public void openLotteryMenu(Player p) {
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Loterie");
+        Inventory inv=menu(27,"Larry | Loterie");
         boolean active=core.lotteryActive();
         inv.setItem(10,item(Material.PAPER,"Acheter 1 ticket","Prix: 50 Larry","Achat rapide"));
         inv.setItem(12,item(Material.WRITABLE_BOOK,"Personnaliser","Choisis le nombre de tickets","De 1 à 1 000 tickets"));
@@ -254,7 +261,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private void openTopMenu(Player p) {
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Classements");
+        Inventory inv=menu(27,"Larry | Classements");
         inv.setItem(11,item(Material.GOLD_INGOT,"Fortunes Larry","Voir les 10 joueurs les plus riches","/baltop"));
         inv.setItem(13,item(Material.EMERALD,"Classement des clans","Voir les clans les plus puissants","/clan top"));
         inv.setItem(15,item(Material.TARGET,"Primes actives","Voir les primes sur les joueurs","/bounty list"));
@@ -264,7 +271,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private void openClanMenu(Player p) {
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Clan");
+        Inventory inv=menu(27,"Larry | Clan");
         inv.setItem(10,item(Material.BOOK,"Informations","/clan info"));
         inv.setItem(12,item(Material.GOLD_INGOT,"Banque","/clan bank"));
         inv.setItem(14,item(Material.CHEST,"Coffre partagé","1 emplacement disponible au départ","/clan chest"));
@@ -278,7 +285,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         p.openInventory(inv);
     }
     private void openQuestMenu(Player p) {
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Quêtes");
+        Inventory inv=menu(27,"Larry | Quêtes");
         inv.setItem(11,item(Material.CLOCK,"Quête quotidienne",
             "Blocs: "+db.getInt(questPath(false,p,"blocks"),0)+"/20",
             "Cultures: "+db.getInt(questPath(false,p,"crops"),0)+"/10",
@@ -299,7 +306,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private void openRank(Player admin,Player target) {
         if(!core.isLpcAdmin(admin)) return;
         if(!Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) {msg(admin,"LuckPerms est requis sur le SMP.");return;}
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Grades");
+        Inventory inv=menu(27,"Larry | Grades");
         inv.setItem(4,item(Material.PLAYER_HEAD,target.getName(),"Choisis son nouveau grade"));
         inv.setItem(10,item(Material.GRASS_BLOCK,"Joueur"));
         inv.setItem(12,item(Material.SHIELD,"Modo"));
@@ -311,7 +318,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private void openModerator(Player p) {
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Modération");
+        Inventory inv=menu(27,"Larry | Modération");
         boolean active=watch.active(p);
         inv.setItem(4,item(Material.SPYGLASS,active?"Quitter la surveillance":"Activer la surveillance"));
         if(active) {
@@ -327,7 +334,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private void openAdmin(Player p) {
-        Inventory inv=Bukkit.createInventory(null,54,"Larry | Administration");
+        Inventory inv=menu(54,"Larry | Administration");
         inv.setItem(10,item(Material.BOOK,"Voir inventaire","Choisir un joueur"));
         inv.setItem(12,item(Material.ICE,"Freeze / dégeler","Choisir un joueur"));
         inv.setItem(14,item(Material.ENDER_EYE,"Vanish","Activer ou désactiver"));
@@ -368,7 +375,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         page=Math.max(0,Math.min(page,maxPage));
         ahPage.put(p.getUniqueId(),page);
         Map<Integer,String> slots=new HashMap<>();
-        Inventory inv=Bukkit.createInventory(null,54,"Larry | Hôtel des ventes");
+        Inventory inv=menu(54,"Larry | Hôtel des ventes");
         int start=page*45;
         for(int n=start;n<Math.min(keys.size(),start+45);n++) {
             String key=keys.get(n);var entry=core.auctionEntry(key);
@@ -399,7 +406,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     public void openBountyMenu(CommandSender sender) {
         Player viewer=player(sender);
         if(viewer==null)return;
-        Inventory inv=Bukkit.createInventory(null,54,"Larry | Primes");
+        Inventory inv=menu(54,"Larry | Primes");
         String query=bountySearch.getOrDefault(viewer.getUniqueId(),"").toLowerCase(Locale.ROOT).trim();
         List<Map.Entry<UUID,Double>> entries=core.bountyLeaderboard().entrySet().stream()
             .filter(entry -> {
@@ -425,7 +432,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         viewer.openInventory(inv);
     }
     private void openBountyTargets(Player viewer) {
-        Inventory inv=Bukkit.createInventory(null,54,"Larry | Choisir une cible");
+        Inventory inv=menu(54,"Larry | Choisir une cible");
         int slot=0;
         String query=bountySearch.getOrDefault(viewer.getUniqueId(),"").toLowerCase(Locale.ROOT).trim();
         for(Player target:Bukkit.getOnlinePlayers()) {
@@ -442,7 +449,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         viewer.openInventory(inv);
     }
     private void openAuctionSell(Player p) {
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Prix de vente");
+        Inventory inv=menu(27,"Larry | Prix de vente");
+        LarryMenuHolder holder=(LarryMenuHolder)inv.getHolder();holder.offered=p.getInventory().getItemInMainHand().clone();holder.offeredSlot=p.getInventory().getHeldItemSlot();
         inv.setItem(10,item(Material.IRON_INGOT,"10 Larry","Mettre l'objet en main en vente"));
         inv.setItem(12,item(Material.GOLD_INGOT,"50 Larry","Mettre l'objet en main en vente"));
         inv.setItem(14,item(Material.EMERALD,"100 Larry","Mettre l'objet en main en vente"));
@@ -469,7 +477,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     private void openOpConfirm(Player p,Player target) {
         pendingOpTarget.put(p.getUniqueId(),target.getUniqueId());
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Confirmer OP");
+        Inventory inv=menu(27,"Larry | Confirmer OP");
         inv.setItem(11,item(Material.LIME_CONCRETE,target.isOp()?"Retirer OP":"Donner OP","Joueur: "+target.getName()));
         inv.setItem(15,item(Material.RED_CONCRETE,"Annuler","Aucun changement"));
         LpcMenuTheme.frame(inv);
@@ -477,7 +485,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     private void openPlayerSelector(Player viewer,String action) {
         selectorAction.put(viewer.getUniqueId(),action);
-        Inventory inv=Bukkit.createInventory(null,54,"Larry | Sélection "+action);
+        Inventory inv=menu(54,"Larry | Sélection "+action);
         int slot=0;
         String query=selectorSearch.getOrDefault(viewer.getUniqueId(),"").toLowerCase(Locale.ROOT).trim();
         for(Player target:Bukkit.getOnlinePlayers()) {
@@ -718,6 +726,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 String path=clanPath(own);
                 if(clanBank(own)>0){msg(p,"Vide la banque avant la dissolution.");return true;}
                 if(!prepareChest(own)||Arrays.stream(core.chestItems(clanBankId(own))).anyMatch(x->x!=null&&!x.getType().isAir())){msg(p,"Vide le coffre avant la dissolution.");return true;}
+                String snapshot=db.saveToString();
                 List<String> members=db.getStringList(path+".members");
                 for(String member:members)db.set("clan-members."+member,null);
                 for(String ally:db.getStringList(path+".allies")){List<String> list=db.getStringList(clanPath(ally)+".allies");list.remove(own);db.set(clanPath(ally)+".allies",list);}
@@ -727,7 +736,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     db.set("alliance-requests."+key+"."+own,null);
                     db.set("alliance-requests."+own+"."+key,null);
                 }
-                db.set(path,null);clanChests.remove(own);clanChestUsers.remove(own);save();msg(p,"Clan dissous. Les membres ont été retirés.");return true;
+                db.set(path,null);if(!saveClanChange(p,snapshot))return true;clanChests.remove(own);clanChestUsers.remove(own);msg(p,"Clan dissous. Les membres ont été retirés.");return true;
             }
             case "info","stats","level" -> {
                 if(own==null){msg(p,"Tu n'as pas de clan.");return true;}
@@ -1158,7 +1167,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "Après validation, ce succès sera remplacé ici par le suivant.");
     }
     private void openAchievementMenu(Player p) {
-        Inventory inv=Bukkit.createInventory(null,54,"Larry | Succès");
+        Inventory inv=menu(54,"Larry | Succès");
         List<String> categories=achievementCategories();
         Material[] icons={Material.IRON_PICKAXE,Material.WHEAT,Material.DIAMOND_SWORD,Material.ZOMBIE_HEAD,Material.NETHER_STAR,
             Material.BRICKS,Material.BREWING_STAND,Material.COMPASS,Material.CHEST,Material.EMERALD,Material.BOOK};
@@ -1170,7 +1179,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     private void openAchievementCategory(Player p,String category) {
         List<List<AchievementTier>> lanes=achievementLanes(category);
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | "+category);
+        Inventory inv=menu(27,"Larry | "+category);
         int[] slots={10,12,14,16,21,23};
         for(int i=0;i<lanes.size()&&i<slots.length;i++) inv.setItem(slots[i],achievementLaneItem(p,lanes.get(i)));
         inv.setItem(18,item(Material.ARROW,"Retour","Revenir aux catégories"));
@@ -1429,7 +1438,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
     }
     private void openQuiz(Player p,String question,String[] choices) {
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Quiz");
+        Inventory inv=menu(27,"Larry | Quiz");
         inv.setItem(4,item(Material.BOOK,"Question",question,"Choisis une réponse ci-dessous."));
         int[] slots={11,13,15,17,20,22};
         for(int i=0;i<Math.min(choices.length,slots.length);i++)inv.setItem(slots[i],item(Material.PAPER,choices[i],"Réponse "+(char)('A'+i)));
@@ -1503,7 +1512,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private void openShopCategories(Player p) {
         shopCategory.put(p.getUniqueId(),"CATEGORIES");
         shopPage.put(p.getUniqueId(),0);
-        Inventory inv = Bukkit.createInventory(null,54,"Larry | Catégories");
+        Inventory inv = menu(54,"Larry | Catégories");
         Map<String,Long> counts = SHOP.keySet().stream().collect(
             java.util.stream.Collectors.groupingBy(this::shopCategoryFor, java.util.stream.Collectors.counting()));
         for (int i=0; i<AISLES.size(); i++) {
@@ -1524,7 +1533,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         page=Math.max(0,Math.min(page,pages-1));
         shopCategory.put(p.getUniqueId(),category);
         shopPage.put(p.getUniqueId(),page);
-        Inventory inv=Bukkit.createInventory(null,54,"Larry | Boutique");
+        Inventory inv=menu(54,"Larry | Boutique");
         boolean search=category.equals("__SEARCH__");
         String heading=search ? shopSearch.getOrDefault(p.getUniqueId(),"") : category;
         inv.setItem(0,item(Material.ARROW,"Catégories"));
@@ -1551,7 +1560,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private void openShopQuantity(Player p,Material material) {
-        Inventory inv=Bukkit.createInventory(null,27,"Larry | Quantité");
+        Inventory inv=menu(27,"Larry | Quantité");
         inv.setItem(4,new ItemStack(material));
         String key=material.name().toLowerCase(Locale.ROOT);
         int slot=11;
@@ -1700,10 +1709,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
         return cents/10000.0;
     }
-    private void openSellMenu(Player p){Inventory inv=Bukkit.createInventory(null,54,"Larry | Vendre");int shown=0;for(int slot=0;slot<36;slot++){ItemStack stack=p.getInventory().getItem(slot);if(!isSellable(stack))continue;ItemStack display=stack.clone();ItemMeta meta=display.getItemMeta();if(meta!=null){List<String> lore=meta.hasLore()?new ArrayList<>(meta.getLore()):new ArrayList<>();String k=stack.getType().name().toLowerCase(Locale.ROOT);lore.add(ChatColor.GRAY+"Quantité: "+stack.getAmount());lore.add(ChatColor.GOLD+"Net après taxe: "+formatShopPrice(shopProceeds(k,stack.getAmount()))+" Larry");lore.add(ChatColor.YELLOW+"Clique pour vendre cette pile");meta.setLore(lore);display.setItemMeta(meta);}inv.setItem(slot,display);shown++;}inv.setItem(45,item(Material.GOLD_INGOT,"Vendre tout","Net après taxe: "+formatShopPrice(sellAllValue(p))+" Larry","Une confirmation sera demandée"));inv.setItem(49,item(Material.BARRIER,"Fermer"));inv.setItem(53,item(Material.SUNFLOWER,"Actualiser",shown+" pile(s) vendable(s)"));p.openInventory(inv);}
+    private void openSellMenu(Player p){Inventory inv=menu(54,"Larry | Vendre");LarryMenuHolder holder=(LarryMenuHolder)inv.getHolder();holder.snapshot=Arrays.stream(p.getInventory().getStorageContents()).map(x->x==null?null:x.clone()).toArray(ItemStack[]::new);holder.quotes=new double[36];int shown=0;for(int slot=0;slot<36;slot++){ItemStack stack=p.getInventory().getItem(slot);if(!isSellable(stack))continue;holder.quotes[slot]=shopProceeds(stack.getType().name().toLowerCase(Locale.ROOT),stack.getAmount());ItemStack display=stack.clone();ItemMeta meta=display.getItemMeta();if(meta!=null){List<String> lore=meta.hasLore()?new ArrayList<>(meta.getLore()):new ArrayList<>();String k=stack.getType().name().toLowerCase(Locale.ROOT);lore.add(ChatColor.GRAY+"Quantité: "+stack.getAmount());lore.add(ChatColor.GOLD+"Net après taxe: "+formatShopPrice(shopProceeds(k,stack.getAmount()))+" Larry");lore.add(ChatColor.YELLOW+"Clique pour vendre cette pile");meta.setLore(lore);display.setItemMeta(meta);}inv.setItem(slot,display);shown++;}inv.setItem(45,item(Material.GOLD_INGOT,"Vendre tout","Net après taxe: "+formatShopPrice(sellAllValue(p))+" Larry","Une confirmation sera demandée"));inv.setItem(49,item(Material.BARRIER,"Fermer"));inv.setItem(53,item(Material.SUNFLOWER,"Actualiser",shown+" pile(s) vendable(s)"));p.openInventory(inv);}
     private final Map<UUID,ItemStack[]> saleSnapshots=new HashMap<>();
     private final Map<UUID,Double> saleQuotes=new HashMap<>();
-    private void openSellAllConfirmation(Player p){double total=sellAllValue(p);saleSnapshots.put(p.getUniqueId(),Arrays.stream(p.getInventory().getStorageContents()).map(x->x==null?null:x.clone()).toArray(ItemStack[]::new));saleQuotes.put(p.getUniqueId(),total);Inventory inv=Bukkit.createInventory(null,27,"Larry | Confirmer vente totale");inv.setItem(11,item(Material.LIME_CONCRETE,"CONFIRMER","Vendre tous les objets admissibles","Net après taxe: "+total+" Larry","Cette action est irréversible"));inv.setItem(15,item(Material.RED_CONCRETE,"ANNULER","Ne rien vendre"));inv.setItem(13,item(Material.GOLD_INGOT,"Résumé","Net après taxe: "+total+" Larry","Les objets renommés/enchantés et interdits sont ignorés"));p.openInventory(inv);}
+    private void openSellAllConfirmation(Player p){double total=sellAllValue(p);saleSnapshots.put(p.getUniqueId(),Arrays.stream(p.getInventory().getStorageContents()).map(x->x==null?null:x.clone()).toArray(ItemStack[]::new));saleQuotes.put(p.getUniqueId(),total);Inventory inv=menu(27,"Larry | Confirmer vente totale");inv.setItem(11,item(Material.LIME_CONCRETE,"CONFIRMER","Vendre tous les objets admissibles","Net après taxe: "+total+" Larry","Cette action est irréversible"));inv.setItem(15,item(Material.RED_CONCRETE,"ANNULER","Ne rien vendre"));inv.setItem(13,item(Material.GOLD_INGOT,"Résumé","Net après taxe: "+total+" Larry","Les objets renommés/enchantés et interdits sont ignorés"));p.openInventory(inv);}
     private void executeSellAll(Player p){
         if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return;}
         ItemStack[] expected=saleSnapshots.remove(p.getUniqueId());Double quote=saleQuotes.remove(p.getUniqueId());
@@ -1800,7 +1809,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             ItemStack selected=e.getCurrentItem();if(selected==null||selected.getType().isAir())return;
             ItemStack expected=selected.clone();Bukkit.getScheduler().runTask(plugin,()->transferChest(p,holder,raw,expected));return;
         }
-        if(e.isCancelled())return;
+        if(!(e.getView().getTopInventory().getHolder() instanceof LarryMenuHolder menuHolder))return;
+        boolean cancelled=e.isCancelled();e.setCancelled(true);
+        if(cancelled||!menuHolder.title.equals(title)||!(e.getWhoClicked() instanceof Player viewerAuth)||!core.authenticatedPlayer(viewerAuth))return;
+        if(e.getRawSlot()<0||e.getRawSlot()>=e.getView().getTopInventory().getSize()||e.getClick()!=ClickType.LEFT)return;
         if(title.equals("Larry | Succès")) {
             e.setCancelled(true);
             if(!(e.getWhoClicked() instanceof Player viewer)) return;
@@ -1978,8 +1990,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             if(slot>=0&&slot<45) {
                 String key=ahSlots.getOrDefault(buyer.getUniqueId(),Map.of()).get(slot);
                 if(key==null)return;
-                auction(buyer,new String[]{"buy",key});
-                openAuction(buyer,ahPage.getOrDefault(buyer.getUniqueId(),0));
+                nextMenuAction(buyer,menuHolder.inventory,()->{auction(buyer,new String[]{"buy",key});if(buyer.isOnline())openAuction(buyer,ahPage.getOrDefault(buyer.getUniqueId(),0));});
                 return;
             }
             if(slot==45){openAuctionSell(buyer);return;}
@@ -1995,18 +2006,18 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             if(!(e.getWhoClicked() instanceof Player seller))return;
             double price=switch(e.getRawSlot()){case 10->10.0;case 12->50.0;case 14->100.0;case 16->500.0;default->-1.0;};
             if(e.getRawSlot()==22){openAuction(seller,0);return;}
-            if(price>0){seller.closeInventory();createAuction(seller,price);}
+            if(price>0){nextMenuAction(seller,menuHolder.inventory,()->{if(!core.isEconomyPlayer(seller)||seller.getInventory().getHeldItemSlot()!=menuHolder.offeredSlot||!Objects.equals(menuHolder.offered,seller.getInventory().getItemInMainHand())){msg(seller,"Objet modifié. Recommence la vente.");openAuction(seller,0);return;}seller.closeInventory();createAuction(seller,price);});}
         }
         if(title.equals("Larry | Vendre")) {
             e.setCancelled(true);
             if(!(e.getWhoClicked() instanceof Player seller)||e.getRawSlot()<0||e.getRawSlot()>=e.getView().getTopInventory().getSize())return;
             int slot=e.getRawSlot();if(slot==45){openSellAllConfirmation(seller);return;}if(slot==49){seller.closeInventory();return;}if(slot==53){openSellMenu(seller);return;}
-            if(slot>=0&&slot<36){ItemStack stack=seller.getInventory().getItem(slot);if(isSellable(stack)){sellStack(seller,slot,stack.getAmount());openSellMenu(seller);}}return;
+            if(slot>=0&&slot<36){nextMenuAction(seller,menuHolder.inventory,()->{ItemStack stack=seller.getInventory().getItem(slot);if(!isSellable(stack)||!Objects.equals(menuHolder.snapshot[slot],stack)||Double.compare(menuHolder.quotes[slot],shopProceeds(stack.getType().name().toLowerCase(Locale.ROOT),stack.getAmount()))!=0){msg(seller,"Objet ou prix modifié. Confirme à nouveau.");openSellMenu(seller);return;}sellStack(seller,slot,stack.getAmount());openSellMenu(seller);});}return;
         }
         if(title.equals("Larry | Confirmer vente totale")) {
             e.setCancelled(true);
             if(!(e.getWhoClicked() instanceof Player seller))return;
-            if(e.getRawSlot()==11){executeSellAll(seller);return;}if(e.getRawSlot()==15){saleSnapshots.remove(seller.getUniqueId());saleQuotes.remove(seller.getUniqueId());openSellMenu(seller);return;}return;
+            if(e.getRawSlot()==11){nextMenuAction(seller,menuHolder.inventory,()->executeSellAll(seller));return;}if(e.getRawSlot()==15){saleSnapshots.remove(seller.getUniqueId());saleQuotes.remove(seller.getUniqueId());openSellMenu(seller);return;}return;
         }
         if(title.equals("Larry | Catégories")) {
             e.setCancelled(true);
@@ -2099,7 +2110,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     @EventHandler(priority=EventPriority.HIGHEST) public void onClanChestDrag(InventoryDragEvent e){
-        if(e.getView().getTopInventory().getHolder() instanceof ClanChestHolder)e.setCancelled(true);
+        if(e.getView().getTopInventory().getHolder() instanceof ClanChestHolder||e.getView().getTopInventory().getHolder() instanceof LarryMenuHolder)e.setCancelled(true);
     }
     @EventHandler public void onChestClose(InventoryCloseEvent e){
         if(e.getView().getTitle().equals("Larry | Grades"))rankTargets.remove(e.getPlayer().getUniqueId());
