@@ -233,7 +233,7 @@ jobs:
           EOF
 
           echo "-Xmx1G" > "$ROOT/Lobby/larry-heap.args"
-          echo "-Xmx4G" > "$ROOT/SMP/larry-heap.args"
+          echo "-Xmx9G" > "$ROOT/SMP/larry-heap.args"
           for SERVER in Lobby SMP; do
             PORT=25566
             PVP=false
@@ -260,8 +260,8 @@ jobs:
           server-port=$PORT
           server-ip=127.0.0.1
           motd=Larry SMP $SERVER
-          view-distance=$([ "$SERVER" = "Lobby" ] && echo 3 || echo 6)
-          simulation-distance=$([ "$SERVER" = "Lobby" ] && echo 2 || echo 4)
+          view-distance=$([ "$SERVER" = "Lobby" ] && echo 3 || echo 5)
+          simulation-distance=$([ "$SERVER" = "Lobby" ] && echo 2 || echo 3)
           network-compression-threshold=512
           spawn-protection=0
           allow-flight=true
@@ -270,6 +270,14 @@ jobs:
             mkdir -p "$ROOT/$SERVER/config"
             cat > "$ROOT/$SERVER/config/paper-global.yml" <<EOF
           _version: 31
+          chunk-loading-basic:
+            player-max-chunk-generate-rate: 8.0
+            player-max-chunk-load-rate: 40.0
+            player-max-chunk-send-rate: 40.0
+          player-auto-save:
+            max-per-tick: 10
+          misc:
+            max-joins-per-tick: 3
           proxies:
             velocity:
               enabled: true
@@ -281,6 +289,12 @@ jobs:
           # Anti-Xray Paper natif niveau 3 sur le monde SMP (pas sur le lobby).
           cat > "$ROOT/SMP/config/paper-world-defaults.yml" <<'EOF'
           _version: 31
+          chunks:
+            max-auto-save-chunks-per-tick: 12
+            delay-chunk-unloads-by: 5s
+            prevent-moving-into-unloaded-chunks: true
+          environment:
+            optimize-explosions: true
           anticheat:
             anti-xray:
               enabled: true
