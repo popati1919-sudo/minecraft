@@ -157,7 +157,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
     }
     public void shutdown() { tradeManager.shutdown(); watch.shutdown(); chatEvents.shutdown(); save(); }
-    boolean recoverAuthenticated(Player p){return tradeManager.recoverAuthenticated(p);}
+    boolean recoverAuthenticated(Player p){return watch.recoverAuthenticated(p)&&tradeManager.recoverAuthenticated(p);}
     private boolean saveClanChange(Player p,String snapshot){
         if(save())return true;
         try{db.loadFromString(snapshot);}catch(Exception ex){plugin.getLogger().severe("Restauration clan impossible; arrêt de sécurité.");Bukkit.shutdown();}
