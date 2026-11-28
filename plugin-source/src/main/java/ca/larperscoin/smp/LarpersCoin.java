@@ -132,7 +132,6 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskLater(this, () -> {
             org.bukkit.World lobby = Bukkit.getWorld("world");
             if (lobby != null && getConfig().getBoolean("network.auth-only", false)) {
-                lobby.setSpawnLocation(0, 80, 0);
                 lobby.setGameRule(org.bukkit.GameRule.DO_MOB_SPAWNING, false);
                 lobby.setGameRule(org.bukkit.GameRule.DO_WEATHER_CYCLE, false);
                 lobby.setGameRule(org.bukkit.GameRule.DO_DAYLIGHT_CYCLE, false);

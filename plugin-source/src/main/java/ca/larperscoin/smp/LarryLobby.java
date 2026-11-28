@@ -1,56 +1,118 @@
 package ca.larperscoin.smp;
 
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.World;
+import org.bukkit.block.data.type.Leaves;
+import org.bukkit.persistence.PersistentDataType;
+import static org.bukkit.Material.*;
 
-/** Floating observatory built around the spawn of the packaged void lobby. */
 final class LarryLobby {
+    private static final int ORIGIN = 128;
     private final World world;
-    LarryLobby(World world){this.world=world;}
+    LarryLobby(World world) { this.world = world; }
 
-    private void place(int x,int y,int z,Material material){
-        var block=world.getBlockAt(x,y,z);
-        if(block.getType().isAir())block.setType(material,false);
+    void build() {
+        var marker = new NamespacedKey("larperscoin","sky_village_v1");
+        if (world.getPersistentDataContainer().has(marker)) return;
+        Material old = world.getBlockAt(0,79,0).getType();
+        if (!old.isAir() && !(old == SEA_LANTERN && world.getBlockAt(17,91,0).getType() == WAXED_CUT_COPPER)) return;
+        for (int x=-45;x<=45;x++) for (int z=-23;z<=49;z++)
+            if (world.getHighestBlockYAt(ORIGIN+x,z)>=world.getMinHeight()+1) return;
+
+        island(0,0,17,20);
+        island(-31,5,13,12);
+        island(30,9,12,14);
+        island(0,34,17,13);
+        bridge(-30,4,0);
+        bridge(0,8,30);
+        for(int z=0;z<=36;z++) for(int x=-2;x<=2;x++)
+            put(x,79,z,Math.abs(x)==2?POLISHED_ANDESITE:STONE_BRICKS);
+        for(int z=19;z<=23;z++)for(int x:new int[]{-3,3})put(x,80,z,SPRUCE_FENCE);
+        house(-32,5,OXIDIZED_COPPER);
+        house(31,10,DARK_PRISMARINE);
+        tower(-9,35,11);
+        tower(9,35,15);
+        for(int x=-7;x<=7;x++){
+            int arch=91-Math.max(0,Math.abs(x)-2);
+            for(int z=33;z<=35;z++) for(int y=arch;y<=92;y++)
+                put(x,y,z,y==92?POLISHED_DEEPSLATE:STONE_BRICKS);
+            if(x%3==0)put(x,93,33,STONE_BRICKS);
+        }
+        tree(-9,-7); tree(11,-3); tree(-36,11); tree(24,17);
+        for(int z:new int[]{-6,5,14,26}){
+            for(int x:new int[]{-4,4}){
+                column(x,z,80,82,DARK_OAK_FENCE);
+                put(x,83,z,LANTERN);
+            }
+        }
+        world.setSpawnLocation(ORIGIN,80,-10,0f);
+        world.getPersistentDataContainer().set(marker,PersistentDataType.BYTE,(byte)1);
     }
 
-    void build(){
-        // Preserve custom maps that already provide a spawn floor.
-        if(!world.getBlockAt(0,79,0).getType().isAir())return;
-        for(int x=-22;x<=22;x++)for(int z=-22;z<=22;z++){
-            double radius=Math.hypot(x,z);
-            if(radius>22)continue;
-            int depth=(int)((22-radius)*0.32)+1;
-            for(int y=79-depth;y<79;y++)place(x,y,z, y==79-depth?Material.CALCITE:Material.DEEPSLATE_BRICKS);
-            boolean spoke=Math.min(Math.abs(x),Math.abs(z))<=1;
-            boolean rim=radius>21||radius>=13&&radius<14;
-            Material floor=rim?Material.CUT_COPPER:spoke?Material.SMOOTH_QUARTZ:radius<7?Material.PRISMARINE_BRICKS:Material.MOSS_BLOCK;
-            if(radius<6&&(x==0||z==0||Math.abs(x)==Math.abs(z)))floor=Material.SEA_LANTERN;
-            place(x,79,z,floor);
-            if(radius>21)place(x,80,z,Material.POLISHED_BLACKSTONE_BRICK_WALL);
+    private void put(int x,int y,int z,Material m){world.getBlockAt(ORIGIN+x,y,z).setType(m,false);}
+    private void column(int x,int z,int low,int high,Material m){for(int y=low;y<=high;y++)put(x,y,z,m);}
+
+    private void island(int cx,int cz,int width,int length){
+        for(int x=-width-1;x<=width+1;x++)for(int z=-length-1;z<=length+1;z++){
+            double angle=Math.atan2(z,x);
+            double edge=Math.hypot((double)x/width,(double)z/length)+0.055*Math.sin(5*angle)+0.035*Math.cos(3*angle);
+            if(edge>=1)continue;
+            int depth=2+(int)(14*(1-edge))+Math.floorMod(7*x+11*z,3);
+            for(int d=1;d<=depth;d++)put(cx+x,79-d,cz+z,d<3?DIRT:d>depth-3?TUFF:STONE);
+            put(cx+x,79,cz+z,edge>.90?MOSS_BLOCK:GRASS_BLOCK);
+            if(edge>.64&&Math.floorMod(x*17+z*13,19)==0)put(cx+x,80,cz+z,ALLIUM);
         }
-        for(int side:new int[]{-1,1})for(boolean rotate:new boolean[]{false,true}){
-            for(int u=-5;u<=5;u++){
-                int top=90-Math.max(0,Math.abs(u)-1);
-                for(int y=Math.abs(u)==5?80:top;y<=top+1;y++){
-                    place(rotate?17*side:u,y,rotate?u:17*side,y==top+1?Material.WAXED_CUT_COPPER:Material.QUARTZ_PILLAR);
-                }
+    }
+
+    private void bridge(int left,int z,int right){
+        for(int x=left;x<=right;x++)for(int dz=-2;dz<=2;dz++){
+            put(x,79,z+dz,Math.abs(dz)==2?STRIPPED_SPRUCE_LOG:SPRUCE_PLANKS);
+            if(Math.abs(dz)==2 && Math.abs(x)>15 && Math.abs(x)<23){
+                put(x,80,z+dz,SPRUCE_FENCE);
+                if(x%5==0){put(x,81,z+dz,SPRUCE_FENCE);put(x,82,z+dz,LANTERN);}
             }
-            place(rotate?17*side:0,89,rotate?0:17*side,Material.IRON_CHAIN);
-            place(rotate?17*side:0,88,rotate?0:17*side,Material.SEA_LANTERN);
         }
-        for(int x:new int[]{-11,11})for(int z:new int[]{-11,11}){
-            for(int y=80;y<86;y++)place(x,y,z,Material.CHERRY_LOG);
-            for(int dx=-4;dx<=4;dx++)for(int dz=-4;dz<=4;dz++)for(int dy=-2;dy<=2;dy++){
-                if(dx*dx+dz*dz+3*dy*dy<=18){
-                    var leaf=world.getBlockAt(x+dx,86+dy,z+dz);
-                    if(leaf.getType().isAir()){
-                        var leaves=(org.bukkit.block.data.type.Leaves)Material.CHERRY_LEAVES.createBlockData();
-                        leaves.setPersistent(true);
-                        leaf.setBlockData(leaves,false);
-                    }
-                }
+    }
+
+    private void house(int cx,int cz,Material roof){
+        for(int x=-4;x<=4;x++)for(int z=-3;z<=3;z++){
+            put(cx+x,79,cz+z,SPRUCE_PLANKS);
+            if(x==0&&z==0)put(cx,84,cz,LANTERN);
+            if(Math.abs(x)<4 && Math.abs(z)<3)continue;
+            for(int y=80;y<=84;y++){
+                boolean door=z==-3&&Math.abs(x)<=1&&y<=82;
+                boolean timber=Math.abs(x)==4&&Math.abs(z)==3||y==84;
+                put(cx+x,y,cz+z,door?AIR:timber?STRIPPED_DARK_OAK_LOG:y==82?HONEYCOMB_BLOCK:CALCITE);
             }
-            place(x+2,83,z,Material.SHROOMLIGHT);
+        }
+        for(int x=-5;x<=5;x++)for(int z=-4;z<=4;z++)
+            put(cx+x,85+4-Math.abs(z),cz+z,Math.abs(x)==5?DARK_OAK_PLANKS:roof);
+        column(cx+2,cz+1,85,91,BRICKS);
+        put(cx+2,92,cz+1,CAMPFIRE);
+    }
+
+    private void tower(int cx,int cz,int height){
+        for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++){
+            int r=Math.max(Math.abs(x),Math.abs(z));
+            if(Math.abs(x)+Math.abs(z)==6)continue;
+            if(r==3)for(int h=0;h<height;h++)
+                put(cx+x,80+h,cz+z,h==height-2?CUT_COPPER:h==height-4&&(x==0||z==0)?SEA_LANTERN:STONE_BRICKS);
+        }
+        for(int r=4;r>=0;r--)for(int x=-r;x<=r;x++)for(int z=-r;z<=r;z++)
+            put(cx+x,80+height+(4-r),cz+z,WAXED_OXIDIZED_CUT_COPPER);
+        column(cx,cz,85+height,88+height,DARK_OAK_FENCE);
+        put(cx+1,88+height,cz,RED_WOOL);put(cx+2,87+height,cz,RED_WOOL);
+    }
+
+    private void tree(int x,int z){
+        column(x,z,80,86,CHERRY_LOG);
+        for(int dx=-4;dx<=4;dx++)for(int dz=-4;dz<=4;dz++)for(int dy=-2;dy<=2;dy++){
+            if(dx*dx+dz*dz+3*dy*dy>18)continue;
+            var block=world.getBlockAt(ORIGIN+x+dx,87+dy,z+dz);
+            if(!block.getType().isAir())continue;
+            Leaves leaves=(Leaves)CHERRY_LEAVES.createBlockData();
+            leaves.setPersistent(true);block.setBlockData(leaves,false);
         }
     }
 }
