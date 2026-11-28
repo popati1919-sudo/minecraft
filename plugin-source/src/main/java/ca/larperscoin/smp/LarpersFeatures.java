@@ -849,7 +849,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             case "leave" -> {
                 if(own==null){msg(p,"Tu n'as pas de clan.");return true;}
                 String path=clanPath(own);if(id(p).equals(db.getString(path+".owner"))){msg(p,"Transfère le rôle avec /clan transfer <joueur> ou dissous le clan avec /clan disband confirm.");return true;}
-                String snapshot=db.saveToString();List<String> m=db.getStringList(path+".members");m.remove(id(p));db.set(path+".members",m);db.set(path+".roles."+id(p),null);db.set("clan-members."+id(p),null);if(!saveClanChange(p,snapshot))return true;msg(p,"Tu as quitté le clan.");return true;
+                String snapshot=db.saveToString();List<String> m=db.getStringList(path+".members");m.remove(id(p));db.set(path+".members",m);db.set(path+".roles."+id(p),null);db.set("clan-members."+id(p),null);if(!saveClanChange(p,snapshot))return true;if(p.getOpenInventory().getTopInventory().getHolder() instanceof ClanChestHolder)p.closeInventory();msg(p,"Tu as quitté le clan.");return true;
             }
             case "transfer" -> {
                 if(own==null||a.length!=2||!id(p).equals(db.getString(clanPath(own)+".owner"))){msg(p,"Chef seulement: /clan transfer <joueur>.");return true;}
@@ -1008,7 +1008,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         var skills=ClanSkills.Skill.values();
         for(int i=0;i<skills.length;i++){
             var skill=skills[i];int rank=skillRank(clan,skill);
-            inv.setItem(SKILL_SLOTS[i],item(Material.valueOf(skill.material),skill.label+" "+rank+"/5",skillBenefit(skill,rank),rank<5?"Suivant : "+skillBenefit(skill,rank+1):"Niveau maximum",rank<5?"Coût : 1 point • chef uniquement":"Terminé"));
+            boolean useful=rank<5&&(skill!=ClanSkills.Skill.STORAGE||chestLevel(clan)<7);
+            inv.setItem(SKILL_SLOTS[i],item(Material.valueOf(skill.material),skill.label+" "+rank+"/5",skillBenefit(skill,rank),useful?"Suivant : "+skillBenefit(skill,rank+1):"Capacité ou niveau maximum",useful?"Coût : 1 point • chef uniquement":"Terminé"));
         }
         inv.setItem(40,item(Material.BOOK,"Quêtes collectives","Clique pour voir les objectifs hebdomadaires","+2 points, une fois par semaine"));
         inv.setItem(53,item(Material.NAME_TAG,"Couleurs du clan","Choisir une couleur débloquée"));
@@ -1040,7 +1041,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         openSkillConfirm(p,clan,skill);return true;
     }
     private void confirmSkill(Player p,String clan,ClanSkills.Skill skill,int expected){
-        if(!core.isEconomyPlayer(p)||!id(p).equals(db.getString(clanPath(clan)+".owner"))||skillRank(clan,skill)!=expected||!ClanSkills.canUpgrade(expected,skillPoints(clan))){msg(p,"Compétence ou points modifiés.");return;}
+        if(!core.isEconomyPlayer(p)||!Objects.equals(clan,clanOf(p.getUniqueId()))||!id(p).equals(db.getString(clanPath(clan)+".owner"))||skillRank(clan,skill)!=expected||!ClanSkills.canUpgrade(expected,skillPoints(clan))){msg(p,"Compétence ou points modifiés.");return;}
         if(skill==ClanSkills.Skill.STORAGE&&(!prepareChest(clan)||chestBusy(clan)||chestLevel(clan)>=7)){msg(p,"Coffre ouvert ou déjà au maximum.");openClanSkills(p,clan);return;}
         String snapshot=db.saveToString();db.set(clanPath(clan)+".skills."+skill.id,expected+1);
         if(saveClanChange(p,snapshot)){msg(p,skill.label+" amélioré au niveau "+(expected+1)+".");if(skill==ClanSkills.Skill.QUESTS)claimClanQuestIfReady(p,clan); }
@@ -1058,6 +1059,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         claimClanQuestIfReady(p,clan);
     }
     private void claimClanQuestIfReady(Player p,String clan){
+        if(!core.isEconomyPlayer(p)||!Objects.equals(clan,clanOf(p.getUniqueId())))return;
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
         if(!week.equals(db.getString(path+".period")))return;
         int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=ClanSkills.questOptions(skillRank(clan,ClanSkills.Skill.QUESTS));
@@ -2344,7 +2346,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     if(slot==31){p.closeInventory();return;}
                     if(slot==16){p.closeInventory();p.performCommand("clan top");return;}
                 }
-                if(!clanMenuValid(p,menuHolder,clan)){msg(p,"Menu périmé. Rouvre /clan.");return;}
+                if(!clanMenuValid(p,menuHolder,clan)){p.closeInventory();msg(p,"Menu périmé. Rouvre /clan.");return;}
                 switch(title){
                     case "Larry | Clan" -> {
                         switch(slot){
