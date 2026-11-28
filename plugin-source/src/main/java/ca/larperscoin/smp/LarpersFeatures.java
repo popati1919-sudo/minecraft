@@ -150,6 +150,12 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
     }
     public void shutdown() { tradeManager.shutdown(); watch.shutdown(); chatEvents.shutdown(); save(); }
+    boolean recoverAuthenticated(Player p){return tradeManager.recoverAuthenticated(p);}
+    private boolean saveClanChange(Player p,String snapshot){
+        if(save())return true;
+        try{db.loadFromString(snapshot);}catch(Exception ex){plugin.getLogger().severe("Restauration clan impossible; arrêt de sécurité.");Bukkit.shutdown();}
+        msg(p,"Modification annulée : sauvegarde indisponible.");return false;
+    }
     private void msg(CommandSender s, String m) { s.sendMessage(PREFIX + m); }
     private boolean staff(CommandSender s) { return s.isOp() || s.hasPermission("larpers.staff") || s.hasPermission("larpers.admin"); }
     private Player player(CommandSender s) { if (s instanceof Player p) return p; msg(s,"Commande réservée aux joueurs."); return null; }
@@ -164,6 +170,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         int level=db.getInt(path+".chest-level",db.contains(path+".chest")?7:1);
         level=Math.max(1,Math.min(7,level));
         ItemStack[] legacy=new ItemStack[54];var list=db.getList(path+".chest",List.of());
+        if(list.size()>54){plugin.getLogger().severe("Migration du coffre "+clan+" suspendue : plus de 54 positions.");return false;}
         for(int i=0;i<Math.min(54,list.size());i++){
             Object value=list.get(i);
             if(value==null)continue;
@@ -185,13 +192,15 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             &&db.getStringList(clanPath(holder.clan)+".members").contains(id(p))
             &&Objects.equals(clanChestUsers.get(holder.clan),p.getUniqueId())&&clanChests.get(holder.clan)==holder.inventory;
     }
-    private void transferChest(Player p,ClanChestHolder holder,int raw){
+    private void transferChest(Player p,ClanChestHolder holder,int raw,ItemStack expected){
         if(!validChest(p,holder)||!core.isEconomyPlayer(p)||watch.active(p))return;
         if(p.getOpenInventory().getTopInventory()!=holder.inventory||!p.getItemOnCursor().getType().isAir())return;
         String clan=holder.clan,chestId=clanBankId(clan);
         ItemStack[] before=core.chestItems(chestId),after=Arrays.stream(before).map(x->x==null?null:x.clone()).toArray(ItemStack[]::new);
         ItemStack[] playerAfter=p.getInventory().getStorageContents();
         int unlocked=AntiDuplication.capacity(chestLevel(clan));
+        int selected=raw<54?raw:p.getOpenInventory().convertSlot(raw);
+        if(selected<0||selected>=(raw<54?54:36)||!Objects.equals(expected,raw<54?before[selected]:playerAfter[selected])){msg(p,"La pile a changé. Clique à nouveau.");return;}
         String action;
         if(raw>=0&&raw<54){
             if(raw>=unlocked||before[raw]==null||before[raw].getType().isAir())return;
@@ -518,6 +527,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] a) {
         String c = command.getName().toLowerCase(Locale.ROOT);
+        if(sender instanceof Player p&&!core.authenticatedPlayer(p)){msg(sender,"Authentification ou récupération requise.");return true;}
+        if(sender instanceof Player p&&plugin.getConfig().getBoolean("network.auth-only",false)){msg(p,"Rejoins le SMP pour utiliser cette commande.");return true;}
+        if(sender instanceof Player p&&Set.of("clan","quest","quests","ah","shop","sell","trade").contains(c)&&!core.isEconomyPlayer(p)){msg(p,"Action réservée aux joueurs en survie.");return true;}
         try {
             switch (c) {
                 case "clan" -> { return clan(sender,a); }
@@ -659,9 +671,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(own!=null){msg(p,"Tu es déjà dans un clan.");return true;}
                 String n=a[1].toLowerCase(Locale.ROOT), path=clanPath(n);
                 if(db.contains(path)){msg(p,"Ce clan existe déjà.");return true;}
+                String snapshot=db.saveToString();
                 db.set(path+".name",a[1]); db.set(path+".owner",id(p)); db.set(path+".members",List.of(id(p))); db.set(path+".roles."+id(p),"leader");
                 db.set(path+".bank",0.0); db.set(path+".bank-id",UUID.randomUUID().toString()); db.set(path+".level",1); db.set(path+".xp",0); db.set(path+".allies",new ArrayList<String>());
-                db.set("clan-members."+id(p),n); save(); msg(p,"Clan "+a[1]+" créé."); return true;
+                db.set("clan-members."+id(p),n); if(!saveClanChange(p,snapshot))return true; msg(p,"Clan "+a[1]+" créé."); return true;
             }
             case "invite" -> {
                 if(a.length!=2||own==null){msg(p,"Usage : /clan invite <joueur> (dans un clan)");return true;}
@@ -681,19 +694,19 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(a.length!=2||own!=null){msg(p,"Usage : /clan join <nom> (sans clan)");return true;}
                 String n=a[1].toLowerCase(Locale.ROOT);
                 if(!n.equals(db.getString("invites."+id(p)))||!db.contains(clanPath(n))||db.getLong("invite-expires."+id(p))<=System.currentTimeMillis()){msg(p,"Aucune invitation valide pour ce clan.");return true;}
-                List<String> m=db.getStringList(clanPath(n)+".members");if(m.size()>=100){msg(p,"Clan complet (100 membres).");return true;}if(!m.contains(id(p)))m.add(id(p));db.set(clanPath(n)+".members",m);db.set("clan-members."+id(p),n);db.set(clanPath(n)+".roles."+id(p),"member");db.set("invites."+id(p),null);save();msg(p,"Tu as rejoint le clan.");return true;
+                String snapshot=db.saveToString();List<String> m=db.getStringList(clanPath(n)+".members");if(m.size()>=100){msg(p,"Clan complet (100 membres).");return true;}if(!m.contains(id(p)))m.add(id(p));db.set(clanPath(n)+".members",m);db.set("clan-members."+id(p),n);db.set(clanPath(n)+".roles."+id(p),"member");db.set("invites."+id(p),null);if(!saveClanChange(p,snapshot))return true;msg(p,"Tu as rejoint le clan.");return true;
             }
             case "leave" -> {
                 if(own==null){msg(p,"Tu n'as pas de clan.");return true;}
                 String path=clanPath(own);if(id(p).equals(db.getString(path+".owner"))){msg(p,"Transfère le rôle avec /clan transfer <joueur> ou dissous le clan avec /clan disband confirm.");return true;}
-                List<String> m=db.getStringList(path+".members");m.remove(id(p));db.set(path+".members",m);db.set(path+".roles."+id(p),null);db.set("clan-members."+id(p),null);save();msg(p,"Tu as quitté le clan.");return true;
+                String snapshot=db.saveToString();List<String> m=db.getStringList(path+".members");m.remove(id(p));db.set(path+".members",m);db.set(path+".roles."+id(p),null);db.set("clan-members."+id(p),null);if(!saveClanChange(p,snapshot))return true;msg(p,"Tu as quitté le clan.");return true;
             }
             case "transfer" -> {
                 if(own==null||a.length!=2||!id(p).equals(db.getString(clanPath(own)+".owner"))){msg(p,"Chef seulement: /clan transfer <joueur>.");return true;}
                 OfflinePlayer target=Bukkit.getOfflinePlayer(a[1]);
                 String targetId=target.getUniqueId().toString();
                 if(targetId.equals(id(p))||!db.getStringList(clanPath(own)+".members").contains(targetId)){msg(p,"Le nouveau chef doit déjà être un autre membre du clan.");return true;}
-                String path=clanPath(own);db.set(path+".owner",targetId);db.set(path+".roles."+targetId,"leader");db.set(path+".roles."+id(p),"officer");save();
+                String snapshot=db.saveToString();String path=clanPath(own);db.set(path+".owner",targetId);db.set(path+".roles."+targetId,"leader");db.set(path+".roles."+id(p),"officer");if(!saveClanChange(p,snapshot))return true;
                 msg(p,"Tu as transféré le leadership à "+(target.getName()==null?a[1]:target.getName())+".");
                 if(target.isOnline())msg(target.getPlayer(),"Tu es maintenant chef du clan "+db.getString(path+".name")+".");
                 return true;
@@ -728,7 +741,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 String role=a[2].toLowerCase(Locale.ROOT);
                 if(target==null||!own.equals(clanOf(target.getUniqueId()))||!(role.equals("officer")||role.equals("member"))){msg(p,"Joueur du clan en ligne et rôle valide requis.");return true;}
                 if(target.equals(p)){msg(p,"Le chef ne peut pas modifier son propre rôle.");return true;}
-                db.set(clanPath(own)+".roles."+id(target),role);save();msg(p,target.getName()+" est maintenant "+role+".");msg(target,"Ton rôle de clan est maintenant "+role+".");return true;
+                String snapshot=db.saveToString();db.set(clanPath(own)+".roles."+id(target),role);if(!saveClanChange(p,snapshot))return true;msg(p,target.getName()+" est maintenant "+role+".");msg(target,"Ton rôle de clan est maintenant "+role+".");return true;
             }
             case "bank" -> {
                 if(own==null){msg(p,"Tu n'as pas de clan.");return true;}
@@ -1187,7 +1200,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private void saveSoon() {
         if(saveQueued) return;
         saveQueued=true;
-        Bukkit.getScheduler().runTaskLater(plugin,()->{saveQueued=false;save();},20L);
+        Bukkit.getScheduler().runTaskLater(plugin,()->{saveQueued=false;save();},100L);
     }
     private boolean questReady(Player p, boolean weekly) {
         String[] names={"blocks","crops","kills","fish"};
@@ -1784,7 +1797,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             boolean empty=e.getCursor()==null||e.getCursor().getType().isAir();
             if(!AntiDuplication.allowedChestClick(validChest(p,holder),e.getView().getTopInventory()==holder.inventory,left,empty))return;
             int raw=e.getRawSlot();if(raw<0||raw>=e.getView().countSlots())return;
-            Bukkit.getScheduler().runTask(plugin,()->transferChest(p,holder,raw));return;
+            ItemStack selected=e.getCurrentItem();if(selected==null||selected.getType().isAir())return;
+            ItemStack expected=selected.clone();Bukkit.getScheduler().runTask(plugin,()->transferChest(p,holder,raw,expected));return;
         }
         if(e.isCancelled())return;
         if(title.equals("Larry | Succès")) {
@@ -2095,6 +2109,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     @EventHandler public void onQuit(PlayerQuitEvent e) {
         UUID id=e.getPlayer().getUniqueId();
+        awaitingLotteryAmount.remove(id);awaitingAdminIp.remove(id);awaitingSelectorSearch.remove(id);awaitingBountyListSearch.remove(id);awaitingBountySearch.remove(id);
         for(String clan:new ArrayList<>(clanChestUsers.keySet()))if(id.equals(clanChestUsers.get(clan))){clanChestUsers.remove(clan);clanChests.remove(clan);}
         saleSnapshots.remove(id);saleQuotes.remove(id);
         ahSlots.remove(id);ahPage.remove(id);ahSearch.remove(id);
@@ -2104,13 +2119,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         awaitingLotteryAmount.remove(id);awaitingAdminIp.remove(id);awaitingBountyListSearch.remove(id);
         selectorAction.remove(id);selectorSearch.remove(id);bountySearch.remove(id);
     }
-    @EventHandler public void onChatSearch(org.bukkit.event.player.AsyncPlayerChatEvent e) {
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void onChatSearch(org.bukkit.event.player.AsyncPlayerChatEvent e) {
         Player sender=e.getPlayer();
         UUID senderId=sender.getUniqueId();
         if(awaitingLotteryAmount.remove(senderId)) {
             e.setCancelled(true);
             String raw=e.getMessage().trim();
             Bukkit.getScheduler().runTask(plugin,()->{
+                if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 if(raw.equalsIgnoreCase("annuler")){msg(sender,"Achat personnalisé annulé.");openLotteryMenu(sender);return;}
                 try {
                     int count=Integer.parseInt(raw);
@@ -2125,6 +2141,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             e.setCancelled(true);
             String raw=e.getMessage().trim();
             Bukkit.getScheduler().runTask(plugin,()->{
+                if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 if(!core.isLpcAdmin(sender)){msg(sender,"Seul un administrateur peut modifier l'adresse.");return;}
                 String[] parts=raw.split("\\s+",2);
                 if(parts.length<2){msg(sender,"Format: <adresse:port> <nom du serveur>.");return;}
@@ -2136,6 +2153,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             e.setCancelled(true);
             String query=e.getMessage().trim();
             Bukkit.getScheduler().runTask(plugin,()->{
+                if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 String action=selectorAction.get(senderId);
                 if(query.equalsIgnoreCase("annuler")){msg(sender,"Recherche annulée.");if(action!=null)openPlayerSelector(sender,action);return;}
                 if(query.length()>64){msg(sender,"Pseudo trop long (64 caractères maximum).");if(action!=null)openPlayerSelector(sender,action);return;}
@@ -2148,6 +2166,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             e.setCancelled(true);
             String query=e.getMessage().trim();
             Bukkit.getScheduler().runTask(plugin,()->{
+                if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 if(query.equalsIgnoreCase("annuler")){msg(sender,"Recherche de primes annulée.");openBountyMenu(sender);return;}
                 if(query.length()>64){msg(sender,"Pseudo trop long.");openBountyMenu(sender);return;}
                 bountySearch.put(senderId,query);openBountyMenu(sender);
@@ -2158,6 +2177,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             e.setCancelled(true);
             String query=e.getMessage().trim();
             Bukkit.getScheduler().runTask(plugin,()->{
+                if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 if(query.equalsIgnoreCase("annuler")){msg(sender,"Recherche de prime annulée.");openBountyTargets(sender);return;}
                 if(query.length()>64){msg(sender,"Pseudo trop long.");openBountyTargets(sender);return;}
                 bountySearch.put(senderId,query);openBountyTargets(sender);
@@ -2168,6 +2188,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             e.setCancelled(true);
             String query=e.getMessage().trim();
             Bukkit.getScheduler().runTask(plugin,()->{
+                if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 if(query.equalsIgnoreCase("annuler")){msg(sender,"Recherche annulée.");openShopCategories(sender);return;}
                 if(query.isBlank()||query.length()>48){msg(sender,"Recherche invalide (1 à 48 caractères).");openShopCategories(sender);return;}
                 shopSearch.put(senderId,query);openShopSearch(sender,0);
@@ -2178,6 +2199,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             e.setCancelled(true);
             String query=e.getMessage().trim();
             Bukkit.getScheduler().runTask(plugin,()->{
+                if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 if(query.equalsIgnoreCase("annuler")){msg(sender,"Recherche annulée.");return;}
                 ahSearch.put(senderId,query);openAuction(sender,0);
             });
@@ -2188,6 +2210,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             e.setCancelled(true);
             String amount=e.getMessage().trim();
             Bukkit.getScheduler().runTask(plugin,()->{
+                if(Bukkit.getPlayer(senderId)!=sender||!core.authenticatedPlayer(sender))return;
                 if(amount.equalsIgnoreCase("annuler")){msg(sender,"Placement de prime annulé.");openBountyMenu(sender);return;}
                 Player target=Bukkit.getPlayer(targetId);
                 if(target==null){msg(sender,"La cible s'est déconnectée; recommence.");openBountyMenu(sender);return;}
