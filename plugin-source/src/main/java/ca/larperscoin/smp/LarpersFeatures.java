@@ -771,13 +771,15 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             msg(sender,"Adresse affichée mise à jour sur le réseau: "+serverName+" — "+address+".");
             return true;
         }
-        msg(sender,"Sous-commandes : /admin help | /admin market | /admin reset | /admin ip | /admin event");
+        msg(sender,"Sous-commandes : /admin help | /admin journalmodo | /admin market | /admin reset | /admin ip | /admin event");
         return true;
     }
 
     private List<String> adminGuidePages(){
         return List.of(
-            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/admin journalmodo : visites\n/rank Alex : choisir son grade\n\nUtilise ces outils uniquement pour administrer.",
+            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/admin journalmodo [page] : visites\n/rank Alex : choisir son grade\n\nUtilise ces outils uniquement pour administrer.",
+            "§2Journal modo§r\n\n/admin journalmodo\nAffiche le modo, le joueur rejoint, l’heure et la durée.\n\n/admin journalmodo 2 ouvre la page suivante.",
+            "§2Éditeur boutique§r\n\n/admin market edit ouvre l’interface pour organiser les articles.",
             "§2Placement boutique§r\n\n/admin market move diamond 1 Minerais\n\nPosition 1 = premier article. 36 articles par page.",
             "§2Marché dynamique§r\n\n/admin market : état\n/admin market increase 1 : ajoute 1 % du prix de base après 6 h sans achat (plafond +10 %).\n\n0 désactive la hausse.\nTaux actuel : "+formatShopPrice(idleIncreaseRate())+" %",
             "§2Économie§r\n\n/eco give Alex 100\nAjoute 100 Larry.\n/eco take Alex 100\nRetire 100 Larry.\n/eco set Alex 0\nFixe son solde.\n/history Alex : historique.",
@@ -799,8 +801,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Hôtel des ventes§r\n\n/ah ou /ah list : annonces\n/ah search <mot>\n/ah search clear\n/ah sell <prix> : proposer l’objet en main\n/ah buy <id> : acheter\n/ah cancel <id> : retirer ton annonce",
             "§2Échanges et primes§r\n\n/trade <joueur> : inviter\n/trade accept\n/trade cancel\n\n/bounty ou /bounty list : primes\n/bounty <joueur> <montant> : ajouter une prime",
             "§2Loterie et quêtes§r\n\n/lottery menu ou /lottery pot\n/lottery buy <1-1000>\n/quest ou /quests\n/quests claim\n/quests weekly [claim]\n/succes ou /success\n/check : progrès du chunk",
-            "§2Clans§r\n\n/clan : menu\n/clan create <nom>\n/clan join <nom>\n/clan leave\n/clan info, stats ou level\n/clan top ou leaderboard\n/clan allies : alliés",
+            "§2Clans§r\n\n/clan : menu\n/clan help : livre du clan\n/clan create <nom>\n/clan join <nom>\n/clan leave\n/clan info, stats ou level\n/clan top ou leaderboard\n/clan allies : alliés",
             "§2Banque et coffre§r\n\n/clan bank : solde\n/clan bank deposit <montant>\n/clan chest : ouvrir\n/clan chest upgrade : agrandir\n\nChef ou officier :\n/clan bank withdraw <montant>\n/clan audit",
+            "§2Compétences du clan§r\n\n/clan skills ouvre les améliorations.\n/clan skills quests affiche les objectifs.\n/clan skills color <niveau> choisit une couleur débloquée.",
             "§2Gestion du clan§r\n\nChef ou officier :\n/clan invite <joueur>\n\nChef :\n/clan transfer <joueur>\n/clan role <joueur> <officer|member>\n/clan disband confirm",
             "§2Alliances du chef§r\n\n/clan allies request <clan>\n/clan allies accept <clan>\n/clan allies remove <clan>"
         );

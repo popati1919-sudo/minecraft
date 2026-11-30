@@ -16,7 +16,7 @@ final class StaffWatch implements Listener, CommandExecutor {
     private final Set<UUID> recoveryWarnings=new HashSet<>();
     private final JavaPlugin plugin;
     private final LarpersFeatures features;
-    private static final Set<String> WATCH_COMMANDS=Set.of("admin","rank","modo","tp","freeze","vanish","staffchat","ac","mute","unmute","ban","banip","ban-ip","kick","listban","banlist","pardon","pardon-ip");
+    private static final Set<String> WATCH_COMMANDS=Set.of("helps","admin","rank","modo","tp","freeze","vanish","staffchat","ac","mute","unmute","ban","banip","ban-ip","kick","listban","banlist","pardon","pardon-ip");
 
     StaffWatch(JavaPlugin plugin,LarpersFeatures features) {
         this.plugin=plugin;
@@ -39,6 +39,10 @@ final class StaffWatch implements Listener, CommandExecutor {
             if(sender.hasPermission("minecraft.command.teleport"))
                 return Bukkit.dispatchCommand(sender,"minecraft:teleport "+String.join(" ",args));
             sender.sendMessage("Active /modo pour rejoindre un joueur.");return true;
+        }
+        if(label.equalsIgnoreCase("mode") && !(args.length==1 && args[0].equalsIgnoreCase("help"))) {
+            sender.sendMessage("Utilise /mode help pour le guide ou /modo pour entrer et sortir du service.");
+            return true;
         }
         if(p==null) { sender.sendMessage("Commande en jeu.");return true; }
         if(args.length>0) {
@@ -111,13 +115,14 @@ final class StaffWatch implements Listener, CommandExecutor {
         meta.addPage(
             "§2Surveiller un joueur§r\n\n1. Tape /modo.\n2. Tape /tp Alex pour observer Alex.\n3. Retape /modo pour rentrer.\n\nRemplace Alex par le pseudo exact du joueur.",
             "§2Entrer en service§r\n\nSur le SMP, /modo garde ta position, ton armure, ta main gauche et ton inventaire. Tu passes en spectateur avec le vanish actif.\n\n/admin ouvre ton menu.",
-            "§2Observer§r\n\n/tp Alex te rapproche du joueur connecté. Les coordonnées F3 sont masquées en surveillance.\n\n/vanish change ta visibilité dans le TAB des joueurs. Tu restes en spectateur.\n\n/staffchat <message> parle au staff.",
+            "§2Observer§r\n\n/tp Alex te rapproche du joueur connecté. Sur Java, les coordonnées sont masquées dans F3. Les admins peuvent consulter le journal des visites.",
+            "§2Outils en service§r\n\n/vanish change ta visibilité.\n/staffchat <message> parle au staff.\n/helps ouvre le guide joueur.",
             "§2Immobiliser§r\n\n/freeze Alex bloque ses déplacements. Retape /freeze Alex pour le libérer.\n\nLibère le joueur à la fin de la vérification.",
             "§2Lire les alertes§r\n\n/ac alerts active ou coupe tes alertes.\n/ac info Alex montre son compteur.\n/ac log montre les alertes récentes.\n/ac top affiche le classement.\n/ac status affiche l’état.",
             "§2Modérer le chat§r\n\n/mute Alex spam coupe son chat public. Exemple temporaire : /mute Alex 30m spam. Les admins peuvent sanctionner un compte hors ligne.\n/unmute Alex lui rend la parole, même hors ligne.\n/kick Alex <raison> le déconnecte du SMP.",
             "§2Bannir du SMP§r\n\n/ban Alex <raison> bannit le joueur.\n/pardon Alex le débannit.\n/listban players liste les bans de joueurs.",
             "§2Bannir une IP§r\n\n/banip Alex <raison> bannit son adresse. Plusieurs joueurs peuvent la partager.\n/listban ips liste ces bans.\n/pardon-ip <IP> retire le ban.",
-            "§2Fin de service§r\n\nRetape /modo pour retrouver ta position et ton inventaire. La déconnexion lance aussi le retour.\n\nHors surveillance, /invsee Alex ouvre son inventaire.\n/modo help rouvre ce guide."
+            "§2Fin de service§r\n\nRetape /modo pour retrouver ta position et ton inventaire. Si tu te déconnectes, le retour se fait après authentification à ta reconnexion.\n\nHors surveillance, /invsee Alex ouvre son inventaire.\n/modo help rouvre ce guide."
         );
         book.setItemMeta(meta);
         p.openBook(book);
@@ -259,7 +264,7 @@ final class StaffWatch implements Listener, CommandExecutor {
         if(name.equals("tp")) {
             e.setCancelled(true);
             follow(e.getPlayer(),Arrays.copyOfRange(parts,1,parts.length));
-        } else if(!WATCH_COMMANDS.contains(name)) {
+        } else if(!WATCH_COMMANDS.contains(name) && !(name.equals("mode") && parts.length==2 && parts[1].equalsIgnoreCase("help"))) {
             e.setCancelled(true);
             e.getPlayer().sendMessage("Quitte la surveillance avec /modo pour utiliser cette commande.");
         }

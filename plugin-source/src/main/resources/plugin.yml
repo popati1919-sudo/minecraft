@@ -15,6 +15,7 @@ commands:
     usage: /ram [GiB]
     permission: larpers.admin
   modo:
+    aliases: [mode]
     usage: /modo [help]
     description: Entrer ou sortir de la surveillance du SMP
   tp:
