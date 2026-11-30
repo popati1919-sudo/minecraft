@@ -156,7 +156,10 @@ final class StaffWatch implements Listener, CommandExecutor {
         if(!p.hasPermission("larpers.staff")) {restore(p);return;}
         Player target=args.length==1 ? Bukkit.getPlayerExact(args[0]) : null;
         if(target==null || target==p) {p.sendMessage("Utilise /tp <joueur connecté>.");return;}
-        if(p.teleport(target.getLocation())) p.sendMessage("Surveillance de "+target.getName()+".");
+        if(p.teleport(target.getLocation())) {
+            features.startVisit(p,target);
+            p.sendMessage("Surveillance de "+target.getName()+".");
+        }
     }
     private YamlConfiguration validateSnapshot(String raw,int size) throws Exception {
         var state=new YamlConfiguration();
@@ -208,6 +211,7 @@ final class StaffWatch implements Listener, CommandExecutor {
                     return;
                 }
             }
+            features.endVisit(p);
             p.setGameMode(mode);
             p.setAllowFlight(state.getBoolean("flight"));
             p.setFlying(state.getBoolean("flying") && p.getAllowFlight());
@@ -286,6 +290,7 @@ final class StaffWatch implements Listener, CommandExecutor {
         return false;
     }
     @EventHandler public void quit(PlayerQuitEvent e) {
+        features.endVisit(e.getPlayer());
         // Do not restore an unverified session during disconnect. The snapshot is persisted on entry.
         recoveryWarnings.remove(e.getPlayer().getUniqueId());
     }

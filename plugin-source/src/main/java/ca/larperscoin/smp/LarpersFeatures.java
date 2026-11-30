@@ -676,6 +676,56 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return plugin.getConfig().getString("server-display."+key,fallback);
     }
 
+    private final Map<UUID,String> openVisits = new HashMap<>();
+
+    void startVisit(Player mod, Player target) {
+        endVisit(mod);
+        String id = UUID.randomUUID().toString();
+        String path = "staff-visits." + id;
+        db.set(path+".modo", mod.getName());
+        db.set(path+".target", target.getName());
+        db.set(path+".start", System.currentTimeMillis());
+        openVisits.put(mod.getUniqueId(), id);
+        if (!save()) plugin.getLogger().warning("Échec de sauvegarde du journal modo.");
+    }
+
+    void endVisit(Player mod) {
+        String id = openVisits.remove(mod.getUniqueId());
+        if (id == null) return;
+        db.set("staff-visits."+id+".end", System.currentTimeMillis());
+        if (!save()) plugin.getLogger().warning("Échec de sauvegarde du journal modo.");
+    }
+
+    private boolean showVisits(CommandSender sender,String[] args) {
+        int page = 1;
+        try {
+            if (args.length > 1) page = Integer.parseInt(args[1]);
+            if (page < 1 || args.length > 2) throw new NumberFormatException();
+        } catch (NumberFormatException ex) {
+            msg(sender,"Usage : /admin journalmodo [page]");
+            return true;
+        }
+        var visits = db.getConfigurationSection("staff-visits");
+        if (visits == null) { msg(sender,"Aucune téléportation modo enregistrée."); return true; }
+        var ids = new ArrayList<>(visits.getKeys(false));
+        ids.sort(Comparator.comparingLong((String id) -> visits.getLong(id+".start")).reversed());
+        int pages = Math.max(1,(ids.size()+7)/8);
+        if (page > pages) { msg(sender,"Dernière page : "+pages); return true; }
+        msg(sender,"Téléportations modo • "+page+"/"+pages);
+        var clock = java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm z")
+            .withZone(java.time.ZoneId.systemDefault());
+        for (String id : ids.subList((page-1)*8,Math.min(page*8,ids.size()))) {
+            long start = visits.getLong(id+".start");
+            boolean active = openVisits.containsValue(id);
+            long end = active ? System.currentTimeMillis() : visits.getLong(id+".end");
+            long seconds = Math.max(0,(end-start)/1000);
+            String duration = end == 0 ? "fin inconnue" : seconds/60+" min "+seconds%60+" s";
+            msg(sender,clock.format(java.time.Instant.ofEpochMilli(start))+" • "+visits.getString(id+".modo")
+                +" → "+visits.getString(id+".target")+" • "+duration+(active?" (en cours)":""));
+        }
+        return true;
+    }
+
     private boolean adminCommand(CommandSender sender,String[] args) {
         if(args.length==0) {
             Player p=player(sender);
@@ -683,6 +733,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return true;
         }
         if(!sender.isOp() && !sender.hasPermission("larpers.admin")) {msg(sender,"Sous-commande réservée aux administrateurs.");return true;}
+        if(args[0].equalsIgnoreCase("journalmodo")) return showVisits(sender,args);
         if(args[0].equalsIgnoreCase("reset")) {
             if(!sender.isOp()&&!sender.hasPermission("larpers.admin")){msg(sender,"Cette action est réservée aux administrateurs.");return true;}
             if(args.length!=2){msg(sender,"Usage: /admin reset <joueur>");return true;}
@@ -726,9 +777,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     private List<String> adminGuidePages(){
         return List.of(
-            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/rank Alex : choisir son grade\n\nUtilise ces outils uniquement pour administrer.",
+            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/admin journalmodo : visites\n/rank Alex : choisir son grade\n\nUtilise ces outils uniquement pour administrer.",
             "§2Placement boutique§r\n\n/admin market move diamond 1 Minerais\n\nPosition 1 = premier article. 36 articles par page.",
-            "§2Marché dynamique§r\n\n/admin market : état\n/admin market increase 1 : hausse de 1 % après 6 h sans achat.\n\n0 désactive la hausse.\nTaux actuel : "+formatShopPrice(idleIncreaseRate())+" %",
+            "§2Marché dynamique§r\n\n/admin market : état\n/admin market increase 1 : ajoute 1 % du prix de base après 6 h sans achat (plafond +10 %).\n\n0 désactive la hausse.\nTaux actuel : "+formatShopPrice(idleIncreaseRate())+" %",
             "§2Économie§r\n\n/eco give Alex 100\nAjoute 100 Larry.\n/eco take Alex 100\nRetire 100 Larry.\n/eco set Alex 0\nFixe son solde.\n/history Alex : historique.",
             "§2Boutique et primes§r\n\n/shop : boutique\n/sell all : vendre avec confirmation\n/ah : hôtel des ventes\n/bounty : primes cumulées, sans expiration.\n\nVente et achat : min. 0,01.",
             "§2Loterie et événements§r\n\n/lottery start 30\n/lottery draw\n/admin event list\n/admin event start quiz 100\n/admin event status\n/admin event stop",
@@ -772,14 +823,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private boolean adminMarketCommand(CommandSender sender,String[] args){
         if(args.length==2 && args[1].equalsIgnoreCase("edit") && sender instanceof Player p){openMarketEditor(p,null,List.of(),false,0);return true;}
         if(args.length>=2 && args[1].equalsIgnoreCase("move"))return moveShopItem(sender,args);
-        if(args.length==1){msg(sender,"Marché : hausse après 6 h sans achat = "+formatShopPrice(idleIncreaseRate())+" %. /admin market increase <0-100>");return true;}
+        if(args.length==1){msg(sender,"Marché : hausse après 6 h sans achat = "+formatShopPrice(idleIncreaseRate())+" % du prix de base, plafond +10 %. /admin market increase <0-100>");return true;}
         if(args.length!=3||!args[1].equalsIgnoreCase("increase")){msg(sender,"Usage : /admin market increase <pourcentage>");return true;}
         double rate;
         try{rate=Double.parseDouble(args[2].replace(',','.'));}catch(NumberFormatException ex){msg(sender,"Pourcentage invalide.");return true;}
         if(!MarketPolicy.validIdleRate(rate)){msg(sender,"Pourcentage entre 0 et 100, 4 décimales maximum.");return true;}
         Object previous=db.get("market.idle-increase-percent");db.set("market.idle-increase-percent",rate);
         if(!save()){db.set("market.idle-increase-percent",previous);msg(sender,"Modification annulée : sauvegarde impossible.");return true;}
-        msg(sender,"Hausse automatique : "+formatShopPrice(rate)+" % toutes les 6 h sans achat. "+(rate==0?"Désactivée.":"Enregistrée."));
+        msg(sender,"Hausse automatique : "+formatShopPrice(rate)+" % du prix de base toutes les 6 h sans achat, plafond +10 %. "+(rate==0?"Désactivée.":"Enregistrée."));
         return true;
     }
     private boolean adminEventCommand(CommandSender sender,String[] args) {
@@ -2159,8 +2210,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             if(!MarketPolicy.idleDue(now,initialized,purchases.get(key),db.getLong(risePath,0L)))continue;
             String sellPath="shop.sell-prices."+key,buyPath="shop.buy-prices."+key;
             for(String path:List.of(risePath,sellPath,buyPath))previous.put(path,db.get(path));
-            db.set(sellPath,MarketPolicy.idlePrice(rawShopSellPrice(key),rate));
-            db.set(buyPath,MarketPolicy.idlePrice(shopBuyPrice(key),rate));
+            double base = SHOP_PRICES.get(key);
+            double sell = MarketPolicy.idlePrice(rawShopSellPrice(key), base, rate);
+            double buy = MarketPolicy.idlePrice(shopBuyPrice(key), base * 2.8, rate);
+            db.set(sellPath,sell);
+            db.set(buyPath,buy);
             db.set(risePath,now);changes++;
         }
         if(changes==0)return;
@@ -2812,7 +2866,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return options.stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
         }
         if(c.getName().equalsIgnoreCase("admin") && !s.isOp() && !s.hasPermission("larpers.admin"))return List.of();
-        if(c.getName().equalsIgnoreCase("admin")&&a.length==1)return List.of("help","market","reset","ip","event").stream().filter(x->x.startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
+        if(c.getName().equalsIgnoreCase("admin")&&a.length==1)return List.of("help","journalmodo","market","reset","ip","event").stream().filter(x->x.startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
         if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("market"))return List.of("increase");
         if(c.getName().equalsIgnoreCase("admin")&&a.length==3&&a[0].equalsIgnoreCase("market")&&a[1].equalsIgnoreCase("increase"))return List.of("0","0.5","1","2","5","10");
         if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("event"))return List.of("list","start","stop","status");

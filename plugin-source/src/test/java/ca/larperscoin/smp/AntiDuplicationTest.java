@@ -89,12 +89,13 @@ public final class AntiDuplicationTest {
         check(!MarketPolicy.idleDue(start+interval,start,start+1000,0),"purchase restarts inactivity");
         check(!MarketPolicy.idleDue(start+interval+1,start,0,start+interval),"no repeated rise");
         check(MarketPolicy.idleDue(start+2*interval,start,0,start+interval),"second idle period");
-        check(MarketPolicy.idlePrice(1,1)==1.01,"default one percent");
-        check(MarketPolicy.idlePrice(1.01,1)==1.0201,"compound idle rises");
-        check(MarketPolicy.idlePrice(0.01,1)==0.0101,"minimum price precise rise");
-        check(MarketPolicy.idlePrice(100,2)==102,"admin rate change");
-        check(MarketPolicy.idlePrice(100,0)==100,"zero disables rise");
-        check(MarketPolicy.idlePrice(900000,100)==1000000,"bounded growth");
+        check(MarketPolicy.idlePrice(1,1,1)==1.01,"one percent of base");
+        check(MarketPolicy.idlePrice(1.01,1,1)==1.02,"linear idle rises");
+        check(MarketPolicy.idlePrice(.01,.01,1)==.0101,"four decimals");
+        check(MarketPolicy.idlePrice(100,100,2)==102,"admin rate change");
+        check(MarketPolicy.idlePrice(100,100,0)==100,"disabled");
+        check(MarketPolicy.idlePrice(109.8,100,2)==110,"cap last step");
+        check(MarketPolicy.idlePrice(140,100,1)==140,"preserve legacy high prices");
         check(!MarketPolicy.validIdleRate(-1)&&!MarketPolicy.validIdleRate(101)&&!MarketPolicy.validIdleRate(Double.NaN),"reject invalid rates");
         check(!MarketPolicy.validIdleRate(0.00001)&&MarketPolicy.validIdleRate(0.0001),"four decimal rate");
     }

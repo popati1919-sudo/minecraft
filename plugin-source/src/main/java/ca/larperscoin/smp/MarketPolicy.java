@@ -20,10 +20,13 @@ final class MarketPolicy {
     static boolean validIdleRate(double rate){
         return Double.isFinite(rate)&&rate>=0&&rate<=100&&java.math.BigDecimal.valueOf(rate).stripTrailingZeros().scale()<=4;
     }
-    static double idlePrice(double current,double rate){
-        if(!validIdleRate(rate)||!Double.isFinite(current)||current<MIN_PRICE)throw new IllegalArgumentException("Prix ou taux invalide");
-        return java.math.BigDecimal.valueOf(current).multiply(java.math.BigDecimal.ONE.add(java.math.BigDecimal.valueOf(rate).movePointLeft(2)))
-            .min(java.math.BigDecimal.valueOf(1_000_000)).setScale(4,java.math.RoundingMode.HALF_UP).doubleValue();
+    static double idlePrice(double current,double base,double rate){
+        if(!validIdleRate(rate)||!Double.isFinite(current)||current<MIN_PRICE||!Double.isFinite(base)||base<=0)
+            throw new IllegalArgumentException("Prix ou taux invalide");
+        double ceiling = Math.min(1_000_000, base * 1.10);
+        if (rate == 0 || current >= ceiling) return current;
+        double next = Math.min(ceiling, current + base * rate / 100);
+        return Math.max(current, Math.round(next * 10000) / 10000.0);
     }
     static boolean safeSale(double cap){return cap>=MIN_PRICE;}
     static double net(double grossAfterTax,int count){return Math.max(MIN_PRICE*count,grossAfterTax);}
