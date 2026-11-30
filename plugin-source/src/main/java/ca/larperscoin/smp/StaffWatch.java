@@ -90,6 +90,10 @@ final class StaffWatch implements Listener, CommandExecutor {
                 try{java.nio.file.Files.move(tmp,backup,java.nio.file.StandardCopyOption.ATOMIC_MOVE);}catch(java.nio.file.AtomicMoveNotSupportedException ex){java.nio.file.Files.move(tmp,backup);}
             } finally {java.nio.file.Files.deleteIfExists(tmp);}
         } catch(java.io.IOException ex){p.sendMessage("Sauvegarde de sécurité impossible; mode annulé.");return true;}
+        if (!sendDebugMode(p, true)) {
+            p.sendMessage("Masquage des coordonnées indisponible. Surveillance annulée.");
+            return true;
+        }
         p.getPersistentDataContainer().set(sessionKey,PersistentDataType.STRING,session);
         p.getPersistentDataContainer().set(key,PersistentDataType.STRING,serialized);
         p.getInventory().clear();
@@ -107,7 +111,7 @@ final class StaffWatch implements Listener, CommandExecutor {
         meta.addPage(
             "§2Surveiller un joueur§r\n\n1. Tape /modo.\n2. Tape /tp Alex pour observer Alex.\n3. Retape /modo pour rentrer.\n\nRemplace Alex par le pseudo exact du joueur.",
             "§2Entrer en service§r\n\nSur le SMP, /modo garde ta position, ton armure, ta main gauche et ton inventaire. Tu passes en spectateur avec le vanish actif.\n\n/admin ouvre ton menu.",
-            "§2Observer§r\n\n/tp Alex te rapproche du joueur connecté.\n\n/vanish change ta visibilité dans le TAB des joueurs. Tu restes en spectateur.\n\n/staffchat <message> parle au staff.",
+            "§2Observer§r\n\n/tp Alex te rapproche du joueur connecté. Les coordonnées F3 sont masquées en surveillance.\n\n/vanish change ta visibilité dans le TAB des joueurs. Tu restes en spectateur.\n\n/staffchat <message> parle au staff.",
             "§2Immobiliser§r\n\n/freeze Alex bloque ses déplacements. Retape /freeze Alex pour le libérer.\n\nLibère le joueur à la fin de la vérification.",
             "§2Lire les alertes§r\n\n/ac alerts active ou coupe tes alertes.\n/ac info Alex montre son compteur.\n/ac log montre les alertes récentes.\n/ac top affiche le classement.\n/ac status affiche l’état.",
             "§2Modérer le chat§r\n\n/mute Alex spam coupe son chat public. Exemple temporaire : /mute Alex 30m spam. Les admins peuvent sanctionner un compte hors ligne.\n/unmute Alex lui rend la parole, même hors ligne.\n/kick Alex <raison> le déconnecte du SMP.",
@@ -117,6 +121,35 @@ final class StaffWatch implements Listener, CommandExecutor {
         );
         book.setItemMeta(meta);
         p.openBook(book);
+    }
+
+    // Paper 26.3 does not expose the per-client debug status through EntityEffect.
+    private boolean sendDebugMode(Player player, boolean reduced) {
+        try {
+            Object handle = player.getClass().getMethod("getHandle").invoke(player);
+            Object connection = handle.getClass().getField("connection").get(handle);
+            Class<?> events = Class.forName("net.minecraft.world.entity.EntityEvent");
+            byte status = events.getField(reduced ? "REDUCED_DEBUG_INFO" : "FULL_DEBUG_INFO").getByte(null);
+            Object packet = Class.forName("net.minecraft.network.protocol.game.ClientboundEntityEventPacket")
+                .getConstructor(Class.forName("net.minecraft.world.entity.Entity"), byte.class)
+                .newInstance(handle, status);
+            connection.getClass().getMethod("send", Class.forName("net.minecraft.network.protocol.Packet"))
+                .invoke(connection, packet);
+            return true;
+        } catch (ReflectiveOperationException ex) {
+            plugin.getLogger().warning("Affichage F3 de " + player.getName() + " : " + ex);
+            return false;
+        }
+    }
+
+    @EventHandler public void onWorldChange(PlayerChangedWorldEvent event) {
+        Player player = event.getPlayer();
+        if (active(player)) sendDebugMode(player, true);
+    }
+
+    @EventHandler public void onJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        if (active(player)) sendDebugMode(player, true);
     }
 
     private void follow(Player p,String[] args) {
@@ -170,7 +203,10 @@ final class StaffWatch implements Listener, CommandExecutor {
             }
             if(location==null || location.getWorld()==null || !p.teleport(location)) {
                 if(p.teleport(p.getWorld().getSpawnLocation())) p.sendMessage("Point de retour indisponible : retour au spawn.");
-                else p.sendMessage("Téléportation refusée : inventaire restauré sur place.");
+                else {
+                    p.sendMessage("Retour refusé. Surveillance maintenue. Réessaie /modo.");
+                    return;
+                }
             }
             p.setGameMode(mode);
             p.setAllowFlight(state.getBoolean("flight"));
@@ -191,6 +227,7 @@ final class StaffWatch implements Listener, CommandExecutor {
             NamespacedKey receipt=new NamespacedKey(plugin,"modo_restore_"+(session==null?UUID.randomUUID().toString():session));
             p.getPersistentDataContainer().set(receipt,PersistentDataType.BYTE,(byte)1);
             p.getPersistentDataContainer().remove(key);p.getPersistentDataContainer().remove(sessionKey);
+            sendDebugMode(p, Boolean.TRUE.equals(p.getWorld().getGameRuleValue(GameRule.REDUCED_DEBUG_INFO)));
             p.saveData();
             if(!verifyReceipt(p,receipt)){p.kickPlayer("Sauvegarde modo non confirmée. Reconnecte-toi ou contacte un administrateur.");throw new java.io.IOException("Reçu de restauration absent");}
             if(session!=null){try{var backup=backupPath(p,session);if(java.nio.file.Files.exists(backup)){var archive=backup.getParent().resolve("completed");java.nio.file.Files.createDirectories(archive);java.nio.file.Files.move(backup,archive.resolve(backup.getFileName()));}}catch(java.io.IOException ex){plugin.getLogger().warning("Archive modo: "+ex.getMessage());}}
