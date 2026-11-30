@@ -51,7 +51,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private final Map<String, Inventory> clanChests = new HashMap<>();
     private final Map<String, UUID> clanChestUsers = new HashMap<>();
     private static final class LarryMenuHolder implements InventoryHolder {
-        final String title; Inventory inventory; ItemStack[] snapshot; double[] quotes; ItemStack offered; int offeredSlot;
+        final String title; Inventory inventory; ItemStack[] snapshot; double[] quotes; int fillAmount; ItemStack offered; int offeredSlot;
         String editorCategory; List<String> selection; boolean placing; int editorPage; List<String> editorItems;
         String clanIdentity; int expectedPaid,expectedCapacity; boolean consumed;
         LarryMenuHolder(String title){this.title=title;}
@@ -798,6 +798,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Larry SMP§r\n\n/helps : ce guide\n/register <mdp> : créer ton compte\n/login <mdp> : connexion\n\nAu lobby, utilise la boussole pour rejoindre le SMP.\n/help : commandes disponibles sur ce serveur.",
             "§2Argent§r\n\n/balance, /bal ou /money : ton solde\n/pay <joueur> <montant> : payer\n/history : tes opérations\n/baltop : fortunes\n/top : classements",
             "§2Boutique§r\n\n/shop : parcourir\n/shop search <mot>\n/shop buy <objet> [quantité]\n/shop sell [quantité] : vendre en main\n/sell : menu de vente\n/sell all : tout vendre avec confirmation",
+            "§2Quantités du shop§r\n\nChoisis un article, puis 1, 16, 64 ou Remplir l’inventaire. Vérifie la quantité et le prix total avant de cliquer.",
             "§2Hôtel des ventes§r\n\n/ah ou /ah list : annonces\n/ah search <mot>\n/ah search clear\n/ah sell <prix> : proposer l’objet en main\n/ah buy <id> : acheter\n/ah cancel <id> : retirer ton annonce",
             "§2Échanges et primes§r\n\n/trade <joueur> : inviter\n/trade accept\n/trade cancel\n\n/bounty ou /bounty list : primes\n/bounty <joueur> <montant> : ajouter une prime",
             "§2Loterie et quêtes§r\n\n/lottery menu ou /lottery pot\n/lottery buy <1-1000>\n/quest ou /quests\n/quests claim\n/quests weekly [claim]\n/succes ou /success\n/check : progrès du chunk",
@@ -2057,6 +2058,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             holder.quotes[slot]=price;inv.setItem(slot,item(Material.EMERALD,"Acheter ×"+amount,formatShopPrice(price)+" Larry au total"));
             slot+=2;
         }
+        holder.fillAmount = shopCapacity(p,material);
+        holder.quotes[17] = Math.round(shopBuyPrice(key)*holder.fillAmount*10000)/10000.0;
+        inv.setItem(17,item(Material.CHEST,"Remplir l’inventaire",holder.fillAmount+" objet(s)",
+            formatShopPrice(holder.quotes[17])+" Larry au total"));
         inv.setItem(18,item(Material.ARROW,"Retour aux articles"));
         inv.setItem(22,item(Material.GOLD_INGOT,"Solde",formatShopPrice(core.balance(p.getUniqueId()))+" Larry"));
         p.openInventory(inv);
@@ -2320,8 +2325,32 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         db.set("market.history",new ArrayList<>(history.subList(0,Math.min(100,history.size()))));save();
         msg(p,"Vente totale terminée : "+sold+" objet(s) pour "+formatShopPrice(total)+" Larry.");openSellMenu(p);
     }
-    private boolean buyShop(Player p,String key,int amount){if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return true;}if(!SHOP.containsKey(key)){msg(p,"Objet inconnu. Utilise /shop search <objet>.");return true;}if(amount<1||amount>64){msg(p,"Quantité autorisée: 1 à 64.");return true;}ItemStack purchase=new ItemStack(SHOP.get(key),amount);Inventory test=Bukkit.createInventory(null,36);test.setStorageContents(p.getInventory().getStorageContents());if(!test.addItem(purchase.clone()).isEmpty()){msg(p,"Inventaire insuffisant; aucun Larry débité.");return true;}double price=Math.round(shopBuyPrice(key)*amount*10000)/10000.0;if(!Double.isFinite(price)||price<=0||!tradeManager.shopPurchase(p,test.getStorageContents(),price,key)){msg(p,"Fonds Larry insuffisants. Prix: "+formatShopPrice(price)+" Larry.");return true;}List<Map<String,Object>> history=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> rowCopy=new LinkedHashMap<>();for(var x:old.entrySet())rowCopy.put(String.valueOf(x.getKey()),x.getValue());history.add(rowCopy);}Map<String,Object> buyRow=new LinkedHashMap<>();buyRow.put("type","ACHAT");buyRow.put("item",key);buyRow.put("amount",amount);buyRow.put("total",price);buyRow.put("player",p.getName());buyRow.put("time",System.currentTimeMillis());history.add(0,buyRow);if(history.size()>100)history=new ArrayList<>(history.subList(0,100));db.set("market.history",history);db.set("market.purchase-total",db.getLong("market.purchase-total",0L)+amount);save();msg(p,"Achat effectué: "+amount+" x "+key+" pour "+formatShopPrice(price)+" Larry.");return true;}
-    private boolean shop(CommandSender sender,String[] args){if(args.length==0){Player p=player(sender);if(p!=null)openShop(p);return true;}if(args[0].equalsIgnoreCase("sell")){Player p=player(sender);if(p==null)return true;int n=p.getInventory().getItemInMainHand().getAmount();if(args.length>1)try{n=Integer.parseInt(args[1]);}catch(NumberFormatException ex){n=0;}return sellShop(p,n);}if(args.length>=2&&args[0].equalsIgnoreCase("buy")){Player p=player(sender);if(p==null)return true;int n=1;if(args.length>2)try{n=Integer.parseInt(args[2]);}catch(NumberFormatException ex){n=0;}return buyShop(p,args[1].toLowerCase(Locale.ROOT),n);}if(args.length<2||!args[0].equalsIgnoreCase("search")){msg(sender,"Usage: /shop | /shop search <objet> | /shop buy <clé> [quantité] | /shop sell [quantité]");return true;}String q=String.join(" ",Arrays.copyOfRange(args,1,args.length)).toLowerCase(Locale.ROOT);if(sender instanceof Player p){shopSearch.put(p.getUniqueId(),q);openShopSearch(p,0);return true;}List<String> found=SHOP.entrySet().stream().filter(e->e.getKey().contains(q)||e.getValue().name().toLowerCase(Locale.ROOT).contains(q)).limit(30).map(e->e.getKey()+" — Achat "+formatShopPrice(shopBuyPrice(e.getKey()))+" / vente "+formatShopPrice(shopSellPrice(e.getKey()))+" Larry/u").toList();msg(sender,found.isEmpty()?"Aucun objet correspondant.":"Résultats: "+String.join(" | ",found));return true;}
+    private int shopCapacity(Player player, Material material) {
+        ItemStack unit = new ItemStack(material);
+        int capacity = 0;
+        for (ItemStack stack : player.getInventory().getStorageContents()) {
+            if (stack == null || stack.getType().isAir()) capacity += unit.getMaxStackSize();
+            else if (unit.isSimilar(stack)) capacity += Math.max(0,unit.getMaxStackSize()-stack.getAmount());
+        }
+        return capacity;
+    }
+
+    private boolean buyShop(Player p,String key,int amount){
+        if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return true;}
+        Material material=SHOP.get(key);
+        if(material==null){msg(p,"Objet inconnu. Utilise /shop search <objet>.");return true;}
+        if(amount<1 || amount>shopCapacity(p,material)){msg(p,"Place insuffisante ou quantité invalide.");return true;}
+        Inventory test=Bukkit.createInventory(null,36);
+        ItemStack[] contents=p.getInventory().getStorageContents();
+        for(int i=0;i<contents.length;i++) if(contents[i]!=null) contents[i]=contents[i].clone();
+        test.setStorageContents(contents);
+        for(int remaining=amount;remaining>0;){
+            int batch=Math.min(remaining,material.getMaxStackSize());
+            if(!test.addItem(new ItemStack(material,batch)).isEmpty()){msg(p,"Inventaire insuffisant.");return true;}
+            remaining-=batch;
+        }
+        double price=Math.round(shopBuyPrice(key)*amount*10000)/10000.0;if(!Double.isFinite(price)||price<=0||!tradeManager.shopPurchase(p,test.getStorageContents(),price,key)){msg(p,"Fonds Larry insuffisants. Prix: "+formatShopPrice(price)+" Larry.");return true;}List<Map<String,Object>> history=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> rowCopy=new LinkedHashMap<>();for(var x:old.entrySet())rowCopy.put(String.valueOf(x.getKey()),x.getValue());history.add(rowCopy);}Map<String,Object> buyRow=new LinkedHashMap<>();buyRow.put("type","ACHAT");buyRow.put("item",key);buyRow.put("amount",amount);buyRow.put("total",price);buyRow.put("player",p.getName());buyRow.put("time",System.currentTimeMillis());history.add(0,buyRow);if(history.size()>100)history=new ArrayList<>(history.subList(0,100));db.set("market.history",history);db.set("market.purchase-total",db.getLong("market.purchase-total",0L)+amount);save();msg(p,"Achat effectué: "+amount+" x "+key+" pour "+formatShopPrice(price)+" Larry.");return true;}
+    private boolean shop(CommandSender sender,String[] args){if(args.length==0){Player p=player(sender);if(p!=null)openShop(p);return true;}if(args[0].equalsIgnoreCase("sell")){Player p=player(sender);if(p==null)return true;int n=p.getInventory().getItemInMainHand().getAmount();if(args.length>1)try{n=Integer.parseInt(args[1]);}catch(NumberFormatException ex){n=0;}return sellShop(p,n);}if(args.length>=2&&args[0].equalsIgnoreCase("buy")){Player p=player(sender);if(p==null)return true;int n=1;if(args.length>2)try{n=Integer.parseInt(args[2]);}catch(NumberFormatException ex){n=0;}if(n<1||n>64){msg(p,"Quantité autorisée : 1 à 64.");return true;}return buyShop(p,args[1].toLowerCase(Locale.ROOT),n);}if(args.length<2||!args[0].equalsIgnoreCase("search")){msg(sender,"Usage: /shop | /shop search <objet> | /shop buy <clé> [quantité] | /shop sell [quantité]");return true;}String q=String.join(" ",Arrays.copyOfRange(args,1,args.length)).toLowerCase(Locale.ROOT);if(sender instanceof Player p){shopSearch.put(p.getUniqueId(),q);openShopSearch(p,0);return true;}List<String> found=SHOP.entrySet().stream().filter(e->e.getKey().contains(q)||e.getValue().name().toLowerCase(Locale.ROOT).contains(q)).limit(30).map(e->e.getKey()+" — Achat "+formatShopPrice(shopBuyPrice(e.getKey()))+" / vente "+formatShopPrice(shopSellPrice(e.getKey()))+" Larry/u").toList();msg(sender,found.isEmpty()?"Aucun objet correspondant.":"Résultats: "+String.join(" | ",found));return true;}
     private boolean auction(CommandSender s,String[] a) {
         Player p=player(s);if(p==null)return true;
         if(!auctionsReady){msg(p,"Hôtel des ventes indisponible.");return true;}
@@ -2687,10 +2716,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 else openShop(buyer,category,page);
                 return;
             }
-            int amount=switch(slot){case 11 -> 1; case 13 -> 16; case 15 -> 64; default -> 0;};
+            int amount=switch(slot){case 11 -> 1; case 13 -> 16; case 15 -> 64; case 17 -> menuHolder.fillAmount; default -> 0;};
+            if(slot==17 && amount==0){msg(buyer,"Ton inventaire est plein.");openShopQuantity(buyer,e.getView().getTopInventory().getItem(4).getType());return;}
             if(amount>0) {
                 Material material=e.getView().getTopInventory().getItem(4).getType();
-                nextMenuAction(buyer,menuHolder.inventory,()->{String key=material.name().toLowerCase(Locale.ROOT);double price=Math.round(shopBuyPrice(key)*amount*10000)/10000.0;if(Double.compare(price,menuHolder.quotes[slot])!=0){msg(buyer,"Le prix a changé. Confirme le nouveau montant.");}else buyShop(buyer,key,amount);if(buyer.isOnline())openShopQuantity(buyer,material);});
+                nextMenuAction(buyer,menuHolder.inventory,()->{String key=material.name().toLowerCase(Locale.ROOT);double price=Math.round(shopBuyPrice(key)*amount*10000)/10000.0;if(slot==17 && amount!=shopCapacity(buyer,material)){msg(buyer,"La place disponible a changé. Vérifie la nouvelle quantité.");}else if(Double.compare(price,menuHolder.quotes[slot])!=0){msg(buyer,"Le prix a changé. Confirme le nouveau montant.");}else buyShop(buyer,key,amount);if(buyer.isOnline())openShopQuantity(buyer,material);});
             }
             return;
         }
