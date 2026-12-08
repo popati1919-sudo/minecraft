@@ -1,7 +1,11 @@
 # Village naturel Larry SMP
 
-Le générateur crée le monde séparé `larry_spawn_v1` au démarrage du SMP. Le monde Lobby et le monde survie existant ne sont pas modifiés par la construction. Les nouveaux joueurs authentifiés sont invités au village, `/spawn` permet de le rejoindre, `/survie` de retourner à la position d'origine si elle est sûre ou au spawn du monde de survie. Les téléportations manuelles attendent cinq secondes et sont annulées en cas de déplacement ou dégâts en survie.
+Le village est construit directement dans l'Overworld du SMP (par défaut `world`). Aucun monde supplémentaire n'est créé. Le générateur recherche une zone de chunks jamais générés dans un rayon de 512 à 2048 blocs autour de l'ancien spawn. Si aucun site sûr n'est disponible, il refuse de construire. Les bâtiments existants ne doivent pas être écrasés.
 
-Dimensions : bordure de 176 blocs, place circulaire de 42 blocs, six maisons, quatre stands, arbres, bassins, ponts, cascades et logo. La construction est procédurale et inspirée des illustrations, pas une conversion exacte des pixels. Tester le rendu dans Paper et les quatre parcours de connexion avant production. Le monde généré peut occuper de l'espace supplémentaire après installation, mais pas dans le ZIP.
+La construction progressive réserve une zone de 209 × 209 blocs comprenant le village et une transition vers le terrain naturel. Après installation, le point de spawn du monde est déplacé dans la place centrale. Les quatre chemins permettent de quitter la zone protégée à pied. Aucune bordure mondiale ni règle globale de survie n'est modifiée.
 
-Configuration du SMP : `smp-spawn.enabled` (true), `smp-spawn.first-arrival` (true), `smp-spawn.survival-world` (world). Ne pas supprimer le monde si des joueurs y sont connectés ou y ont sauvegardé leur position. Sauvegarder le réseau avant mise à jour.
+`/spawn` téléporte vers la place après cinq secondes immobile. Les nouveaux joueurs authentifiés y arrivent automatiquement lorsque le village est prêt. La commande de retour séparée a été retirée.
+
+Le fichier `smp-village-overworld.properties` garde la zone réservée et l'état de construction. Ne pas le supprimer ou modifier pendant la génération. Sauvegarder avant mise à jour. L'ancien monde `larry_spawn_v1`, si présent, n'est pas supprimé automatiquement. Tester les anciens joueurs qui s'y trouvaient avant la migration.
+
+Configuration : `smp-spawn.enabled` (true), `smp-spawn.first-arrival` (true), `smp-spawn.survival-world` (world). Vérifier en jeu le rendu, les sorties, les protections et le temps de génération avant ouverture.
