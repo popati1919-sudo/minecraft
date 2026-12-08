@@ -74,6 +74,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private LarpersWebDashboard webDashboard;
     private LarpersAuth auth;
     private LarrySmpSpawn smpSpawn;
+    private LarryLobby voidLobby;
     private File dataFile;
     private final Map<UUID,String> cachedTags=new java.util.HashMap<>();
     private final Map<UUID,String> cachedHeaders=new java.util.HashMap<>();
@@ -112,6 +113,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         new LarryModeration(this);
         new RamCommand(this);
         if(!getConfig().getBoolean("network.auth-only",false)&&getConfig().getBoolean("smp-spawn.enabled",true))smpSpawn=new LarrySmpSpawn(this);
+        if(getConfig().getBoolean("network.auth-only",false))voidLobby=new LarryLobby(this);
         auth = new LarpersAuth(this);
         features = new LarpersFeatures(this);
         try {
@@ -133,13 +135,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         getServer().getScheduler().runTaskTimer(this,this::updatePlayerTags,40L,100L);
         getServer().getScheduler().runTaskLater(this, () -> {
             if(smpSpawn!=null)smpSpawn.initialize();
-            org.bukkit.World lobby = Bukkit.getWorld("world");
-            if (lobby != null && getConfig().getBoolean("network.auth-only", false)) {
-                lobby.setGameRule(org.bukkit.GameRule.DO_MOB_SPAWNING, false);
-                lobby.setGameRule(org.bukkit.GameRule.DO_WEATHER_CYCLE, false);
-                lobby.setGameRule(org.bukkit.GameRule.DO_DAYLIGHT_CYCLE, false);
-                new LarryLobby(lobby).build();
-            }
+            if(voidLobby!=null)voidLobby.initialize();
         }, 1L);
         getLogger().info("Larry SMP 1.0.8 actif. Aucun claim ni protection de parcelle n'est enregistré.");
     }
@@ -1074,13 +1070,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     @EventHandler public void onPlayerJoin(PlayerJoinEvent e) {
         Player player=e.getPlayer();
         if(getConfig().getBoolean("network.auth-only",false)) {
-            org.bukkit.World lobby=Bukkit.getWorld("world");
-            if(lobby!=null) {
-                player.setGameMode(org.bukkit.GameMode.ADVENTURE);
-                player.setAllowFlight(true);
-                player.setFlying(true);
-                player.teleport(lobby.getSpawnLocation());
-            }
+            if(voidLobby!=null)voidLobby.floatAtCenter(player);
         }
         Bukkit.getScheduler().runTask(this,()->updatePlayerTags());
     }
