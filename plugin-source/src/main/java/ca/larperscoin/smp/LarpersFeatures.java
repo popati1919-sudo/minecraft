@@ -896,7 +896,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 msg(p,"Invitation enregistrée pour "+a[1]+". Le joueur pourra la rejoindre avec /clan join "+own+".");return true;
             }
             case "join" -> {
-                if(a.length!=2||own!=null){msg(p,"Usage : /clan join <nom> (sans clan)");return true;}
+                if(a.length!=2||own!=null||!a[1].matches("[A-Za-z0-9_]{3,16}")){msg(p,"Usage : /clan join <nom> (sans clan)");return true;}
                 String n=a[1].toLowerCase(Locale.ROOT);
                 if(!n.equals(db.getString("invites."+id(p)))||!db.contains(clanPath(n))||db.getLong("invite-expires."+id(p))<=System.currentTimeMillis()){msg(p,"Aucune invitation valide pour ce clan.");return true;}
                 String snapshot=db.saveToString();List<String> m=db.getStringList(clanPath(n)+".members");if(m.size()>=ClanSkills.members(skillRank(n,ClanSkills.Skill.RECRUIT))){msg(p,"Clan complet ("+ClanSkills.members(skillRank(n,ClanSkills.Skill.RECRUIT))+" membres).");return true;}if(!m.contains(id(p)))m.add(id(p));db.set(clanPath(n)+".members",m);db.set("clan-members."+id(p),n);db.set(clanPath(n)+".roles."+id(p),"member");db.set("invites."+id(p),null);if(!saveClanChange(p,snapshot))return true;msg(p,"Tu as rejoint le clan.");return true;
@@ -991,6 +991,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 String ap=clanPath(own)+".allies";
                 if(a.length==1){msg(p,"Alliés: "+String.join(", ",db.getStringList(ap)));return true;}
                 if(!id(p).equals(db.getString(clanPath(own)+".owner"))||a.length!=3){msg(p,"Chef: /clan allies request|accept|remove <clan>");return true;}
+                if(!a[2].matches("[A-Za-z0-9_]{3,16}")){msg(p,"Clan invalide.");return true;}
                 String other=a[2].toLowerCase(Locale.ROOT);if(!db.contains(clanPath(other))||other.equals(own)){msg(p,"Clan invalide.");return true;}
                 if(a[1].equalsIgnoreCase("request")) {
                     String snapshot=db.saveToString();
