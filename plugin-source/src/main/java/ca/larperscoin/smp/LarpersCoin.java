@@ -1070,7 +1070,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     @EventHandler public void onPlayerJoin(PlayerJoinEvent e) {
         Player player=e.getPlayer();
         if(getConfig().getBoolean("network.auth-only",false)) {
-            if(voidLobby!=null)voidLobby.floatAtCenter(player);
+            if(voidLobby!=null){voidLobby.floatAtCenter(player);if(auth!=null)auth.updateLobbyAnchor(player);}
         }
         Bukkit.getScheduler().runTask(this,()->updatePlayerTags());
     }
