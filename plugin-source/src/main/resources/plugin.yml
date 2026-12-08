@@ -31,7 +31,7 @@ commands:
     permission: larpers.admin
   listban:
     usage: /listban [players|ips]
-    permission: larpers.moderate
+    permission: larpers.admin
   register:
     description: Crée un compte joueur
     usage: /register <motdepasse>
