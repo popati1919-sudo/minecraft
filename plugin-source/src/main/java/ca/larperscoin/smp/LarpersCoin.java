@@ -884,7 +884,6 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         if(p.hasPermission("group.owner"))return ChatColor.DARK_RED+"[OWNER] ";
         if(isLpcAdmin(p))return ChatColor.RED+"[ADMIN] ";
         if(p.hasPermission("larpers.staff")||p.hasPermission("larpers.anticheat.mod"))return ChatColor.GREEN+"[MOD] ";
-        if(p.hasPermission("larpers.vip"))return ChatColor.AQUA+"[VIP] ";
         return ChatColor.GRAY+"[JOUEUR] ";
     }
     private void updatePlayerTags() {
@@ -913,7 +912,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     public void onAnticheatJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
         if (!Bukkit.getPluginManager().isPluginEnabled("GrimAC"))return;
-        if (player.getName().startsWith("+")) {
+        if (player.getName().startsWith("+") && isFloodgatePlayer(player.getUniqueId())) {
             applyGrimPermission(player, "grim.exempt", 0, true);
         } else if (getConfig().getBoolean("anticheat.education-no-setback", true)) {
             applyEducationNoSetback(player, 0);
