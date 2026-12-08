@@ -27,6 +27,13 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
+      - name: Guard against introducing unaudited SQL access
+        shell: bash
+        run: |
+          if grep -REn 'java[.]sql|javax[.]sql|jdbc:|DriverManager|createStatement[[:space:]]*\(' plugin-source/src/main/java; then
+            echo "SQL access requires explicit security review and parameterized queries."
+            exit 1
+          fi
       - name: Compile and test
         working-directory: plugin-source
         run: gradle --no-daemon clean build
