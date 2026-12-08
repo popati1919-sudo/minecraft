@@ -13,7 +13,7 @@ Audit complémentaire du 7 décembre 2026. Ne constitue pas une certification de
 2. Depuis PowerShell : `powershell -NoProfile -File .\SAUVEGARDE-ARRET.ps1 -ServerRoot "D:\LarrySMP-Network" -BackupRoot "E:\LarryBackups"` (adapter les chemins).
 3. Ne pas redémarrer avant la fin. Stocker les copies et les secrets sur un disque privé, idéalement chiffré. Prévoir une seconde copie isolée, au minimum quotidienne et avant chaque mise à jour.
 4. Restaurer une copie dans un dossier isolé, comparer tous les fichiers avec le manifeste, ne jamais écraser le serveur courant sans en faire une nouvelle copie. N'exposer aucun port de ce serveur de test.
-5. Après démarrage vérifier soldes, inventaires, coffres, AH, clans, données auth et journaux pendants. Le script ne planifie ni arrêt ni sauvegarde automatique.
+5. Après démarrage vérifier soldes, inventaires, coffres, AH, clans, données auth et journaux pendants. Le script ne planifie ni arrêt ni sauvegarde automatique. INSTALLER-SAUVEGARDE-HORAIRE.ps1 installe une tâche horaire hors ligne facultative; si une JVM tourne elle échoue volontairement, donc elle ne remplace pas un snapshot cohérent à chaud.
 
 ## Tests bloquants
 - Java premium, offline, Bedrock, Education : inscription, login, reconnexion, reset, changement IP, transfert Lobby/SMP. Tester même nom de compte et refus d'un UUID différent. Le proxy est offline en mode mixte : la possession d'un compte premium n'est pas prouvée par son UUID offline. Réserver et provisionner les identités staff hors ouverture, et choisir une authentification premium sélective avant de promettre une vérification Microsoft.
@@ -28,3 +28,12 @@ Audit complémentaire du 7 décembre 2026. Ne constitue pas une certification de
 
 ## Critère GO/NO GO
 NO GO tant que les tests critiques d'identité, permissions, conservation des biens et restauration ne sont pas exécutés et réussis. CI verte = compilation/tests existants, pas preuve de sécurité du réseau réel.
+
+## Audit des injections — 7 décembre 2026
+- Les 23 fichiers Java de production et build.gradle ont été examinés pour les références JDBC et SQL usuelles; aucune requête directe détectée. Le contrôle CI refuse les introductions détectables de JDBC/SQL direct jusqu'à revue. Ce contrôle n'est pas une preuve exhaustive et ne couvre pas les plugins tiers (LuckPerms/H2 notamment).
+- Les identifiants de clans pour join/allies sont limités aux lettres, chiffres et underscores (3–16 caractères) avant accès YAML.
+- Les commandes du dashboard refusent les caractères de contrôle et de format invisibles; le token reste indispensable, la console est volontairement privilégiée.
+- Dashboard sur loopback seulement, protection contre framing, filtrage renforcé des logs; accès distant recommandé derrière Cloudflare Access ou VPN.
+- Protection intégrée du spawn (rayon par défaut 32) contre construction, explosions, PvP, pistons et fluides; configurer également WorldGuard selon la carte pour les interactions indirectes.
+- Les sauvegardes hors ligne et leur vérification SHA256 sont incluses dans le pack réseau; tester le planificateur et la restauration sur Windows avant ouverture.
+- Les tests de panne réels, sauvegardes à chaud et protection DDoS de l'hébergeur restent des prérequis non validés.
