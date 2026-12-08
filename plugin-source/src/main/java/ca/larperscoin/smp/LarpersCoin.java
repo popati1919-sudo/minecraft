@@ -571,9 +571,9 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }
         try {
             switch (name) {
-                case "spawn", "survie" -> {
+                case "spawn" -> {
                     Player player=requirePlayer(sender);
-                    if(player!=null){if(smpSpawn==null)reply(sender,"Village désactivé.");else smpSpawn.command(player,name.equals("survie"));}
+                    if(player!=null){if(smpSpawn==null)reply(sender,"Village désactivé.");else smpSpawn.command(player);}
                     return true;
                 }
                 case "register", "login" -> {
