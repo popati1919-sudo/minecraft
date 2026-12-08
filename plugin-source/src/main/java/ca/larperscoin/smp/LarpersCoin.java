@@ -182,6 +182,36 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         if (protectedSpawn(victim.getLocation()) || protectedSpawn(attacker.getLocation())) event.setCancelled(true);
     }
 
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnPistonExtend(org.bukkit.event.block.BlockPistonExtendEvent event) {
+        if (protectedSpawn(event.getBlock().getLocation()) || event.getBlocks().stream().anyMatch(block ->
+                protectedSpawn(block.getLocation()) || protectedSpawn(block.getRelative(event.getDirection()).getLocation()))) event.setCancelled(true);
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnPistonRetract(org.bukkit.event.block.BlockPistonRetractEvent event) {
+        if (protectedSpawn(event.getBlock().getLocation()) || event.getBlocks().stream().anyMatch(block ->
+                protectedSpawn(block.getLocation()) || protectedSpawn(block.getRelative(event.getDirection().getOppositeFace()).getLocation())
+                || protectedSpawn(block.getRelative(event.getDirection()).getLocation()))) event.setCancelled(true);
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnFlow(org.bukkit.event.block.BlockFromToEvent event) {
+        if (protectedSpawn(event.getToBlock().getLocation()) && !protectedSpawn(event.getBlock().getLocation())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnBucketEmpty(org.bukkit.event.player.PlayerBucketEmptyEvent event) {
+        if (protectedSpawn(event.getBlockClicked().getLocation()) || protectedSpawn(event.getBlockClicked().getRelative(event.getBlockFace()).getLocation())) {
+            if (!isLpcAdmin(event.getPlayer())) event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnBucketFill(org.bukkit.event.player.PlayerBucketFillEvent event) {
+        if (protectedSpawn(event.getBlockClicked().getLocation()) && !isLpcAdmin(event.getPlayer())) event.setCancelled(true);
+    }
+
     private void disablePlayerLocatorBar(org.bukkit.World world) {
         try {
             world.setGameRule(org.bukkit.GameRule.LOCATOR_BAR, false);
