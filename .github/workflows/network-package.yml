@@ -249,7 +249,8 @@ jobs:
           enable-jmx-monitoring=false
           enable-query=false
           enable-rcon=false
-          level-name=world
+          level-name=$([ "$SERVER" = "Lobby" ] && echo larry_auth_void || echo world)
+          allow-nether=$([ "$SERVER" = "Lobby" ] && echo false || echo true)
           gamemode=survival
           difficulty=normal
           hardcore=false
@@ -341,8 +342,10 @@ jobs:
 
           # Le monde du lobby est généré dans le vide par LarpersCoin.
           cat > "$ROOT/Lobby/bukkit.yml" <<'EOF'
+          settings:
+            allow-end: false
           worlds:
-            world:
+            larry_auth_void:
               generator: LarpersCoin:empty
           EOF
 
@@ -582,7 +585,9 @@ jobs:
           Depuis le nouveau dossier, lancer dans PowerShell:
           .\MAJ-PLUGIN.ps1 -ReseauExistant "F:\LarrySMP-Network"
           Utiliser le chemin du reseau installe. Relancer START-NETWORK.bat de ce reseau.
-          Les donnees, mondes, bans Paper et groupes LuckPerms restent dans leur dossier existant.
+          Les donnees SMP, comptes, bans et groupes restent dans leur dossier existant.
+          L'ancien monde Lobby/world et ses dimensions sont supprimés par la migration hors ligne.
+          Le Lobby utilise uniquement larry_auth_void.
 
           INSTALLATION:
           1. Installer Java 25.
