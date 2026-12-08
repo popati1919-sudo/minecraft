@@ -15,7 +15,7 @@ import static org.bukkit.Material.*;
 
 /** Village intégré à l'Overworld. Aucun monde supplémentaire ni bordure globale. */
 final class LarrySmpSpawn implements Listener {
-    private static final int RADIUS=104;
+    private static final int RADIUS=104, REVISION=2;
     private final LarpersCoin plugin;
     private final NamespacedKey visited;
     private final Map<UUID,UUID> pending=new HashMap<>();
@@ -25,6 +25,9 @@ final class LarrySmpSpawn implements Listener {
     private boolean reserved,ready;
     private Generator design;
     private int column,placementChunk,placementIndex;
+    private final int[] exitHeights=new int[4];
+    private long nextNotice;
+    private boolean sampled;
     private List<List<Generator.Placement>> placements;
     private org.bukkit.scheduler.BukkitTask buildTask;
     LarrySmpSpawn(LarpersCoin plugin){
@@ -35,7 +38,7 @@ final class LarrySmpSpawn implements Listener {
     private Path state(){return plugin.getDataFolder().toPath().resolve("smp-village-overworld.properties");}
     private void persist(boolean complete)throws java.io.IOException{
         Properties p=new Properties();
-        p.setProperty("world",world.getUID().toString());p.setProperty("x",Integer.toString(ox));p.setProperty("z",Integer.toString(oz));p.setProperty("base",Integer.toString(base));p.setProperty("complete",Boolean.toString(complete));
+        p.setProperty("world",world.getUID().toString());p.setProperty("x",Integer.toString(ox));p.setProperty("z",Integer.toString(oz));p.setProperty("base",Integer.toString(base));p.setProperty("complete",Boolean.toString(complete));p.setProperty("revision",Integer.toString(REVISION));
         Path tmp=Files.createTempFile(state().getParent(),"smp-village-",".tmp");
         try{
             try(var out=Files.newOutputStream(tmp)){p.store(out,"Larry SMP village");}
@@ -53,11 +56,13 @@ final class LarrySmpSpawn implements Listener {
                 if(!world.getUID().toString().equals(p.getProperty("world")))throw new IllegalStateException("Le monde a changé; ne pas reconstruire automatiquement.");
                 ox=Integer.parseInt(p.getProperty("x"));oz=Integer.parseInt(p.getProperty("z"));base=Integer.parseInt(p.getProperty("base"));
                 if(base<world.getMinHeight()+16||base+64>=world.getMaxHeight()||!insideBorder(ox,oz))throw new IllegalStateException("Zone enregistrée invalide.");
-                reserved=true;ready=Boolean.parseBoolean(p.getProperty("complete"));
+                reserved=true;ready=Boolean.parseBoolean(p.getProperty("complete"))&&Integer.toString(REVISION).equals(p.getProperty("revision"));
                 if(ready){world.setSpawnLocation(ox,base+1,oz+10,180f);return;}
+                // Repair only the already reserved village, never relocate or edit outside it.
+                persist(false);
             }else{
                 if(!findSite())throw new IllegalStateException("Aucune zone de chunks vierges trouvée; aucun terrain existant modifié.");
-                int top=world.getHighestBlockYAt(ox,oz);
+                int top=ground(ox,oz);
                 base=Math.max(world.getMinHeight()+20,Math.min(world.getMaxHeight()-65,Math.max(77,top)));
                 persist(false);reserved=true;
             }
@@ -91,25 +96,75 @@ final class LarrySmpSpawn implements Listener {
         return false;
     }
     private void put(int x,int y,int z,Material m){world.getBlockAt(ox+x,base+y-77,oz+z).setType(m,false);}
+    private static final Set<Material> GROUND=EnumSet.of(GRASS_BLOCK,DIRT,COARSE_DIRT,ROOTED_DIRT,PODZOL,MYCELIUM,MOSS_BLOCK,STONE,ANDESITE,DIORITE,GRANITE,TUFF,DEEPSLATE,COBBLESTONE,SAND,RED_SAND,GRAVEL,CLAY,MUD,SNOW_BLOCK,SANDSTONE,RED_SANDSTONE,TERRACOTTA);
+    private int ground(int x,int z){
+        int top=world.getHighestBlockYAt(x,z);
+        for(int y=top;y>world.getMinHeight()+5;y--){
+            if(!GROUND.contains(world.getBlockAt(x,y,z).getType()))continue;
+            // A tree canopy, loose gravel or a single floating block cannot count as ground.
+            if(GROUND.contains(world.getBlockAt(x,y-1,z).getType())&&GROUND.contains(world.getBlockAt(x,y-2,z).getType())&&GROUND.contains(world.getBlockAt(x,y-3,z).getType()))return y;
+        }
+        return Math.max(world.getMinHeight()+5,top);
+    }
+    private void sampleExits(){
+        for(int i=0;i<4;i++){
+            int dx=i==0?1:i==1?-1:0,dz=i==2?1:i==3?-1:0;
+            exitHeights[i]=ground(ox+dx*(RADIUS+1),oz+dz*(RADIUS+1));
+            if(Math.abs(exitHeights[i]-base)>RADIUS-50)plugin.getLogger().warning("Sortie "+i+" : dénivelé naturel important; vérifier la continuité à pied.");
+        }
+        sampled=true;
+    }
+    private static double smooth(double v){v=Math.max(0,Math.min(1,v));return v*v*(3-2*v);}
+    private int roadY(int x,int z){
+        boolean alongX=Math.abs(x)>=Math.abs(z);
+        int t=alongX?Math.abs(x):Math.abs(z);
+        int index=alongX?(x>=0?0:1):(z>=0?2:3);
+        // Linear grade after the village; maximum one block per step in typical terrain.
+        double f=Math.max(0,Math.min(1,(t-50.0)/(RADIUS-49.0)));
+        return base+(int)Math.round((exitHeights[index]-base)*f);
+    }
     private void column(int x,int z){
         int edge=Math.max(Math.abs(x),Math.abs(z));
-        int natural=world.getHighestBlockYAt(ox+x,oz+z);
-        int desired=base+design.terrain(x,z)-77;
-        if(edge>84){double blend=(edge-84)/20.0;desired=(int)Math.round(desired*(1-blend)+natural*blend);}
-        desired=Math.max(world.getMinHeight()+5,Math.min(world.getMaxHeight()-2,desired));
         if(edge>=RADIUS)return;
-        // Only virgin terrain is reshaped. Preserve underground terrain below the surface.
-        for(int y=natural;y>desired;y--)world.getBlockAt(ox+x,y,oz+z).setType(AIR,false);
-        for(int y=Math.min(natural,desired-3);y<desired;y++)
-            world.getBlockAt(ox+x,y,oz+z).setType(y>=desired-3?DIRT:STONE,false);
+        int wx=ox+x,wz=oz+z;
+        int top=world.getHighestBlockYAt(wx,wz),natural=ground(wx,wz);
+        int desired=base+design.terrain(x,z)-77;
+        // Broad, gradual shoulders on both sides of each road; no narrow trenches.
+        int cross=Math.min(Math.abs(x),Math.abs(z));
+        int road=roadY(x,z);
+        double roadBlend=1-smooth((cross-4.0)/27.0);
+        if(edge>42&&!design.pond(x,z))desired=(int)Math.round(desired*(1-roadBlend)+road*roadBlend);
+        if(edge>76){
+            double blend=smooth((edge-76.0)/(RADIUS-76.0));
+            desired=(int)Math.round(desired*(1-blend)+natural*blend);
+            if(cross<=3)desired=road;
+            else if(cross<14)desired=(int)Math.round(desired*(1-(1-smooth((cross-3.0)/11.0)))+road*(1-smooth((cross-3.0)/11.0)));
+        }
+        desired=Math.max(world.getMinHeight()+5,Math.min(world.getMaxHeight()-2,desired));
+        // Clear previous generated scenery above the new surface, including floating tree/soil remnants.
+        for(int y=top;y>desired;y--)world.getBlockAt(wx,y,wz).setType(AIR,false);
+        int anchor=Math.min(natural-4,desired-4);
+        while(anchor>world.getMinHeight()+5&&(!world.getBlockAt(wx,anchor,wz).getType().isSolid()||!world.getBlockAt(wx,anchor-1,wz).getType().isSolid()||!world.getBlockAt(wx,anchor-2,wz).getType().isSolid()))anchor--;
+        // Continuous foundations, not dirt placed on leaves or unsupported blocks.
+        for(int y=anchor+1;y<desired;y++)world.getBlockAt(wx,y,wz).setType(y>=desired-3?DIRT:STONE,false);
         Material surface=desired>base+39?SNOW_BLOCK:desired>base+14?design.rock(x,z,desired):GRASS_BLOCK;
-        world.getBlockAt(ox+x,desired,oz+z).setType(surface,false);
-        if(design.pond(x,z)&&!design.path(x,z))for(int y=desired+1;y<=base;y++)world.getBlockAt(ox+x,y,oz+z).setType(WATER,false);
-        if(design.path(x,z))world.getBlockAt(ox+x,desired,oz+z).setType(Math.abs(x)==3||Math.abs(z)==3?STONE_BRICKS:GRAVEL,false);
+        world.getBlockAt(wx,desired,wz).setType(surface,false);
+        if(design.pond(x,z)&&!design.path(x,z))for(int y=desired+1;y<=base;y++)world.getBlockAt(wx,y,wz).setType(WATER,false);
+        if(design.path(x,z)){
+            Material m=cross==3?MOSSY_COBBLESTONE:design.hash(x,z,9)%5==0?COBBLESTONE:GRAVEL;
+            world.getBlockAt(wx,desired,wz).setType(m,false);
+            // Keep a walkable passage under foliage at the edges.
+            for(int h=1;h<=3&&desired+h<world.getMaxHeight();h++)world.getBlockAt(wx,desired+h,wz).setType(AIR,false);
+        }
     }
     private void buildStep(){
         if(!reserved||ready)return;
         try{
+            if(world.getPlayers().stream().anyMatch(p->isVillage(p.getLocation()))){
+                if(System.currentTimeMillis()>=nextNotice){nextNotice=System.currentTimeMillis()+30000;for(Player p:world.getPlayers())if(isVillage(p.getLocation()))p.sendMessage("Réparation du spawn : quitte la zone par les chemins pour permettre les travaux.");}
+                return;
+            }
+            if(!sampled)sampleExits();
             long deadline=System.nanoTime()+4_000_000L;
             int width=RADIUS*2+1,total=width*width;
             while(column<total&&System.nanoTime()<deadline){
@@ -133,7 +188,7 @@ final class LarrySmpSpawn implements Listener {
             sign(20,78,19,"CLANS","/clan","/top","/bounty");
             sign(-20,78,-19,"QUÊTES","/quests","/succes","/helps");
             sign(20,78,-19,"COMMUNAUTÉ","/trade","/lottery","/balance");
-            for(int[] p:new int[][]{{0,66},{0,-66},{66,0},{-66,0}})sign(p[0]+(p[0]==0?4:0),78,p[1]+(p[1]==0?4:0),"SURVIE","Continue à pied","Zone libre","après le village");
+            for(int[] p:new int[][]{{0,45},{0,-45},{45,0},{-45,0}})sign(p[0]+(p[0]==0?4:0),78,p[1]+(p[1]==0?4:0),"SURVIE","Continue à pied","Zone libre","après le village");
             world.setSpawnLocation(ox,base+1,oz+10,180f);
             world.save();persist(true);ready=true;
             buildTask.cancel();design=null;placements=null;
@@ -201,7 +256,7 @@ final class LarrySmpSpawn implements Listener {
             if(Math.max(Math.abs(x),Math.abs(z))<42||Math.abs(x+57)<=9&&Math.abs(z-28)<=9||Math.abs(x-57)<=9&&Math.abs(z+27)<=9)return 77;
             double north=Math.max(0,-z-40);
             double peak=(Math.sin(x*.075)+1)*.20+.65+.18*Math.cos(x*.15);
-            double mountain=north*peak*Math.min(1,Math.abs(x)/15.0);
+            double mountain=north*peak*smooth((Math.abs(x)-4.0)/32.0);
             double edge=Math.max(0,Math.max(Math.abs(x),Math.abs(z))-46);
             return Math.max(75,Math.min(138,77+(int)Math.max(mountain,edge*.22*(1+Math.sin(x*.09+z*.11)))));
         }
@@ -218,7 +273,7 @@ final class LarrySmpSpawn implements Listener {
             }
             tree(0,0,79,true,10);
             for(int i=0;i<16;i++){double a=i*Math.PI/8;int x=(int)Math.round(23*Math.cos(a)),z=(int)Math.round(23*Math.sin(a));if(!path(x,z))lamp(x,z,78);}
-            for(int t=26;t<=78;t+=9)for(int sign:new int[]{-1,1})for(int side:new int[]{-5,5}){lamp(side,sign*t,78);lamp(sign*t,side,78);}
+            for(int t=26;t<=50;t+=8)for(int sign:new int[]{-1,1})for(int side:new int[]{-5,5}){lamp(side,sign*t,78);lamp(sign*t,side,78);}
         }
         private void lamp(int x,int z,int y){put(x,y,z,STONE_BRICKS);put(x,y+1,z,SPRUCE_FENCE);put(x,y+2,z,SPRUCE_FENCE);put(x,y+3,z,LANTERN);}
         private void tree(int x,int z,int y,boolean cherry,int height){
@@ -257,7 +312,7 @@ final class LarrySmpSpawn implements Listener {
                 if(Math.abs(x)==6&&Math.abs(z)<6)for(int j=6;j<h;j++)local(cx,cz,rotation,x,y+j,z,SPRUCE_PLANKS);
             }
             for(int x=-7;x<=7;x++)for(int z=-6;z<=6;z++)if(Math.abs(x)==7||Math.abs(z)==6)local(cx,cz,rotation,x,y+5,z,DARK_OAK_PLANKS);
-            for(int x:new int[]{-4,4}){local(cx,cz,rotation,x,y+4,-5,LANTERN);local(cx,cz,rotation,x,y+1,-6,SPRUCE_TRAPDOOR);local(cx,cz,rotation,x,y+2,-6,PINK_TULIP);}
+            for(int x:new int[]{-4,4}){local(cx,cz,rotation,x,y+4,-5,LANTERN);local(cx,cz,rotation,x,y+1,-6,SPRUCE_PLANKS);local(cx,cz,rotation,x,y+2,-6,POTTED_PINK_TULIP);}
             for(int h=7;h<=14;h++)local(cx,cz,rotation,3,y+h,2,BRICKS);
             local(cx,cz,rotation,3,y+15,2,CAMPFIRE);
             local(cx,cz,rotation,0,y+4,0,LANTERN);
@@ -271,7 +326,7 @@ final class LarrySmpSpawn implements Listener {
         }
         private void landscape(){
             for(int x=-76;x<=76;x+=5)for(int z=-76;z<=76;z+=5){
-                int h=terrain(x,z);if(path(x,z)||pond(x,z)||Math.hypot(x,z)<24||Math.abs(x)<42&&Math.abs(z)<37||Math.abs(x)>46&&Math.abs(x)<68&&(Math.abs(z-28)<12||Math.abs(z+27)<12)||h>112)continue;
+                int h=terrain(x,z);if(Math.min(Math.abs(x),Math.abs(z))<12||Math.max(Math.abs(x),Math.abs(z))>56||pond(x,z)||Math.hypot(x,z)<24||Math.abs(x)<42&&Math.abs(z)<37||Math.abs(x)>46&&Math.abs(x)<68&&(Math.abs(z-28)<12||Math.abs(z+27)<12)||h>112)continue;
                 int v=hash(x,z,1);if(v%4==0)tree(x,z,h+1,v%3==0,6+v%5);
                 else if(v%3==0)put(x,h+1,z,v%2==0?ALLIUM:OXEYE_DAISY);
             }
@@ -297,20 +352,32 @@ final class LarrySmpSpawn implements Listener {
             }
         }
         private void gates(){
+            // Open garden entrances instead of square tunnels in the hills.
             for(int side:new int[]{-1,1})for(int axis=0;axis<2;axis++){
-                int cx=axis==0?side*64:0,cz=axis==0?0:side*64;
-                for(int t=-5;t<=5;t++)for(int h=0;h<=7;h++)if(Math.abs(t)>=4||h>=6-Math.max(0,Math.abs(t)-2)){
-                    int x=cx+(axis==0?0:t),z=cz+(axis==0?t:0);put(x,78+h,z,h==7?DARK_OAK_PLANKS:STONE_BRICKS);
+                int cx=axis==0?side*44:0,cz=axis==0?0:side*44;
+                for(int t:new int[]{-5,5}){
+                    int x=cx+(axis==0?0:t),z=cz+(axis==0?t:0);
+                    put(x,78,z,MOSSY_STONE_BRICKS);put(x,79,z,STONE_BRICKS);
+                    put(x,80,z,STRIPPED_SPRUCE_LOG);put(x,81,z,STRIPPED_SPRUCE_LOG);
+                    put(x,82,z,SPRUCE_FENCE);put(x,83,z,LANTERN);
+                    for(int q=-2;q<=2;q++){
+                        int xx=x+(axis==0?q:0),zz=z+(axis==0?0:q);
+                        if(q!=0){put(xx,78,zz,MOSS_BLOCK);put(xx,79,zz,q%2==0?PINK_TULIP:ALLIUM);}
+                    }
                 }
-                for(int t:new int[]{-3,3})put(cx+(axis==0?0:t),83,cz+(axis==0?t:0),LANTERN);
             }
         }
         private void logo(){
             String[][] glyphs={{"10000","10000","10000","10000","11111"},{"01110","10001","11111","10001","10001"},{"11110","10001","11110","10100","10010"},{"11110","10001","11110","10100","10010"},{"10001","01010","00100","00100","00100"},{"01111","10000","01110","00001","11110"},{"10001","11011","10101","10001","10001"},{"11110","10001","11110","10000","10000"}};
-            for(int x=-17;x<=17;x++)for(int y=101;y<=116;y++)put(x,y,-68,DARK_OAK_PLANKS);
-            for(int i=0;i<8;i++){int left=i<5?-14+i*6:-8+(i-5)*6,top=i<5?114:107;for(int row=0;row<5;row++)for(int col=0;col<5;col++)if(glyphs[i][row].charAt(col)=='1')put(left+col,top-row,-67,i<5?WHITE_CONCRETE:PURPLE_CONCRETE);}
-            for(int x=-4;x<=4;x++)put(x,117,-68,GOLD_BLOCK);
-            for(int x:new int[]{-4,0,4})put(x,118,-68,GOLD_BLOCK);
+            // Embed the sign in a rocky backing rather than leave it floating.
+            for(int x=-20;x<=20;x++)for(int z=-74;z<=-68;z++){
+                int top=117-Math.max(0,Math.abs(x)-15);
+                for(int y=terrain(x,z)+1;y<=top;y++)put(x,y,z,rock(x,z,y));
+            }
+            for(int x=-17;x<=17;x++)for(int y=101;y<=116;y++)put(x,y,-67,DARK_OAK_PLANKS);
+            for(int i=0;i<8;i++){int left=i<5?-14+i*6:-8+(i-5)*6,top=i<5?114:107;for(int row=0;row<5;row++)for(int col=0;col<5;col++)if(glyphs[i][row].charAt(col)=='1')put(left+col,top-row,-66,i<5?WHITE_CONCRETE:PURPLE_CONCRETE);}
+            for(int x=-4;x<=4;x++)put(x,117,-67,GOLD_BLOCK);
+            for(int x:new int[]{-4,0,4})put(x,118,-67,GOLD_BLOCK);
         }
     }
 }
