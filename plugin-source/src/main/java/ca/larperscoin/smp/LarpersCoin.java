@@ -73,6 +73,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private LarpersAntiCheat antiCheat;
     private LarpersWebDashboard webDashboard;
     private LarpersAuth auth;
+    private LarrySmpSpawn smpSpawn;
     private File dataFile;
     private final Map<UUID,String> cachedTags=new java.util.HashMap<>();
     private final Map<UUID,String> cachedHeaders=new java.util.HashMap<>();
@@ -110,6 +111,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         getConfig().addDefault("economy.sale-tax-percent",5.0);
         new LarryModeration(this);
         new RamCommand(this);
+        if(!getConfig().getBoolean("network.auth-only",false)&&getConfig().getBoolean("smp-spawn.enabled",true))smpSpawn=new LarrySmpSpawn(this);
         auth = new LarpersAuth(this);
         features = new LarpersFeatures(this);
         try {
@@ -130,6 +132,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }
         getServer().getScheduler().runTaskTimer(this,this::updatePlayerTags,40L,100L);
         getServer().getScheduler().runTaskLater(this, () -> {
+            if(smpSpawn!=null)smpSpawn.initialize();
             org.bukkit.World lobby = Bukkit.getWorld("world");
             if (lobby != null && getConfig().getBoolean("network.auth-only", false)) {
                 lobby.setGameRule(org.bukkit.GameRule.DO_MOB_SPAWNING, false);
@@ -141,8 +144,11 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         getLogger().info("Larry SMP 1.0.8 actif. Aucun claim ni protection de parcelle n'est enregistré.");
     }
 
+    void routeNewPlayerToSpawn(Player player){if(smpSpawn!=null)smpSpawn.firstArrival(player);}
+
     // Protection du spawn uniquement, sans claims ni restriction des bases.
     private boolean protectedSpawn(org.bukkit.Location location) {
+        if(smpSpawn!=null&&smpSpawn.isVillage(location))return true;
         if (!getConfig().getBoolean("security.spawn.enabled", true)
                 || getConfig().getBoolean("network.auth-only", false)
                 || location.getWorld() == null
@@ -565,6 +571,11 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }
         try {
             switch (name) {
+                case "spawn", "survie" -> {
+                    Player player=requirePlayer(sender);
+                    if(player!=null){if(smpSpawn==null)reply(sender,"Village désactivé.");else smpSpawn.command(player,name.equals("survie"));}
+                    return true;
+                }
                 case "register", "login" -> {
                     Player player = requirePlayer(sender);
                     if (player != null) auth.command(player, name, args);
