@@ -18,7 +18,8 @@ final class LarrySmpSpawn implements Listener {
     static final String WORLD="larry_spawn_v1";
     private final LarpersCoin plugin;
     private final NamespacedKey visited,returnPoint;
-    private final Set<UUID> pending=new HashSet<>();
+    private final Map<UUID,UUID> pending=new HashMap<>();
+    private final Set<UUID> newcomers=new HashSet<>();
     private World world;
     LarrySmpSpawn(LarpersCoin plugin){
         this.plugin=plugin;
@@ -67,7 +68,7 @@ final class LarrySmpSpawn implements Listener {
     }
     boolean isVillage(Location loc){return loc.getWorld()!=null&&WORLD.equals(loc.getWorld().getName());}
     void firstArrival(Player p){
-        if(!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.hasPlayedBefore()||p.getPersistentDataContainer().has(visited))return;
+        if(!newcomers.remove(p.getUniqueId())||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
         Bukkit.getScheduler().runTaskLater(plugin,()->{
             if(world!=null&&plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&!isVillage(p.getLocation())&&p.teleport(world.getSpawnLocation())){
                 p.getPersistentDataContainer().set(visited,PersistentDataType.BYTE,(byte)1);
@@ -82,13 +83,13 @@ final class LarrySmpSpawn implements Listener {
         if(leave!=inside){p.sendMessage(leave?"Tu es déjà dans le monde de survie.":"Tu es déjà au spawn.");return true;}
         World survival=Bukkit.getWorld(plugin.getConfig().getString("smp-spawn.survival-world","world"));
         if(survival==null||survival==world){p.sendMessage("Monde de survie indisponible.");return true;}
-        if(!pending.add(p.getUniqueId())){p.sendMessage("Téléportation déjà en cours.");return true;}
+        UUID token=UUID.randomUUID();
+        if(pending.putIfAbsent(p.getUniqueId(),token)!=null){p.sendMessage("Téléportation déjà en cours.");return true;}
         Location start=p.getLocation().clone();
-        long damage=p.getLastDamageCause()==null?0:p.getNoDamageTicks();
         p.sendMessage("Téléportation dans 5 secondes. Ne bouge pas.");
         Bukkit.getScheduler().runTaskLater(plugin,()->{
-            pending.remove(p.getUniqueId());
-            if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL||p.getWorld()!=start.getWorld()||p.getLocation().distanceSquared(start)>0.25||p.getNoDamageTicks()>damage){if(p.isOnline())p.sendMessage("Téléportation annulée.");return;}
+            if(!pending.remove(p.getUniqueId(),token))return;
+            if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL||p.getWorld()!=start.getWorld()||p.getLocation().distanceSquared(start)>0.25){if(p.isOnline())p.sendMessage("Téléportation annulée.");return;}
             Location dest=leave?restore(p,survival):world.getSpawnLocation();
             if(leave){if(!safe(dest)){p.sendMessage("Destination dangereuse. Demande à un administrateur.");return;}}
             else p.getPersistentDataContainer().set(returnPoint,PersistentDataType.STRING,start.getWorld().getUID()+","+start.getX()+","+start.getY()+","+start.getZ()+","+start.getYaw()+","+start.getPitch());
@@ -109,12 +110,15 @@ final class LarrySmpSpawn implements Listener {
         Block feet=l.getBlock(),head=feet.getRelative(0,1,0),floor=feet.getRelative(0,-1,0);
         return feet.isPassable()&&head.isPassable()&&!feet.isLiquid()&&!head.isLiquid()&&floor.getType().isSolid()&&!Set.of(MAGMA_BLOCK,CACTUS,CAMPFIRE,SOUL_CAMPFIRE).contains(floor.getType());
     }
-    @EventHandler(ignoreCancelled=true) public void damage(org.bukkit.event.entity.EntityDamageEvent e){if(e.getEntity() instanceof Player p){pending.remove(p.getUniqueId());if(isVillage(p.getLocation()))e.setCancelled(true);}}
-    @EventHandler public void quit(PlayerQuitEvent e){pending.remove(e.getPlayer().getUniqueId());}
+    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){if(!e.getPlayer().hasPlayedBefore())newcomers.add(e.getPlayer().getUniqueId());}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void damage(org.bukkit.event.entity.EntityDamageEvent e){if(e.getEntity() instanceof Player p){if(isVillage(p.getLocation()))e.setCancelled(true);else if(pending.remove(p.getUniqueId())!=null)p.sendMessage("Téléportation annulée : dégâts reçus.");}}
+    @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e){if(pending.containsKey(e.getPlayer().getUniqueId())&&e.getTo()!=null&&(e.getFrom().getBlockX()!=e.getTo().getBlockX()||e.getFrom().getBlockY()!=e.getTo().getBlockY()||e.getFrom().getBlockZ()!=e.getTo().getBlockZ())){pending.remove(e.getPlayer().getUniqueId());e.getPlayer().sendMessage("Téléportation annulée : déplacement.");}}
+    @EventHandler public void quit(PlayerQuitEvent e){pending.remove(e.getPlayer().getUniqueId());newcomers.remove(e.getPlayer().getUniqueId());}
     @EventHandler(ignoreCancelled=true) public void interact(PlayerInteractEvent e){
-        if(!isVillage(e.getPlayer().getLocation())||e.getClickedBlock()==null)return;
+        if(!isVillage(e.getPlayer().getLocation()))return;
+        if(e.getClickedBlock()==null){if(!plugin.isLpcAdmin(e.getPlayer()))e.setCancelled(true);return;}
         if(e.getClickedBlock().getState() instanceof Sign&&Math.max(Math.abs(e.getClickedBlock().getX()),Math.abs(e.getClickedBlock().getZ()))==66){e.setCancelled(true);command(e.getPlayer(),true);return;}
-        if(!plugin.isLpcAdmin(e.getPlayer())&&e.getClickedBlock().getState() instanceof org.bukkit.inventory.InventoryHolder)e.setCancelled(true);
+        if(!plugin.isLpcAdmin(e.getPlayer()))e.setCancelled(true);
     }
 
     static final class Generator extends ChunkGenerator {
@@ -133,8 +137,9 @@ final class LarrySmpSpawn implements Listener {
         private boolean path(int x,int z){return Math.abs(x)<=3||Math.abs(z)<=3;}
         private boolean pond(int x,int z){return Math.hypot(x+44,z-14)<10||Math.hypot(x-44,z+14)<9;}
         private int terrain(int x,int z){
-            if(path(x,z)||Math.max(Math.abs(x),Math.abs(z))<42)return 77;
+            if(path(x,z))return 77;
             if(pond(x,z))return 73;
+            if(Math.max(Math.abs(x),Math.abs(z))<42||Math.abs(x+57)<=9&&Math.abs(z-28)<=9||Math.abs(x-57)<=9&&Math.abs(z+27)<=9)return 77;
             double north=Math.max(0,-z-40);
             double peak=(Math.sin(x*.075)+1)*.20+.65+.18*Math.cos(x*.15);
             double mountain=north*peak*Math.min(1,Math.abs(x)/15.0);
@@ -262,10 +267,10 @@ final class LarrySmpSpawn implements Listener {
         }
         private void logo(){
             String[][] glyphs={{"10000","10000","10000","10000","11111"},{"01110","10001","11111","10001","10001"},{"11110","10001","11110","10100","10010"},{"11110","10001","11110","10100","10010"},{"10001","01010","00100","00100","00100"},{"01111","10000","01110","00001","11110"},{"10001","11011","10101","10001","10001"},{"11110","10001","11110","10000","10000"}};
-            for(int x=-17;x<=17;x++)for(int y=94;y<=109;y++)put(x,y,-68,DARK_OAK_PLANKS);
-            for(int i=0;i<8;i++){int left=i<5?-14+i*6:-8+(i-5)*6,top=i<5?107:100;for(int row=0;row<5;row++)for(int col=0;col<5;col++)if(glyphs[i][row].charAt(col)=='1')put(left+col,top-row,-67,i<5?WHITE_CONCRETE:PURPLE_CONCRETE);}
-            for(int x=-4;x<=4;x++)put(x,110,-68,GOLD_BLOCK);
-            for(int x:new int[]{-4,0,4})put(x,111,-68,GOLD_BLOCK);
+            for(int x=-17;x<=17;x++)for(int y=101;y<=116;y++)put(x,y,-68,DARK_OAK_PLANKS);
+            for(int i=0;i<8;i++){int left=i<5?-14+i*6:-8+(i-5)*6,top=i<5?114:107;for(int row=0;row<5;row++)for(int col=0;col<5;col++)if(glyphs[i][row].charAt(col)=='1')put(left+col,top-row,-67,i<5?WHITE_CONCRETE:PURPLE_CONCRETE);}
+            for(int x=-4;x<=4;x++)put(x,117,-68,GOLD_BLOCK);
+            for(int x:new int[]{-4,0,4})put(x,118,-68,GOLD_BLOCK);
         }
     }
 }
