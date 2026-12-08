@@ -28,10 +28,10 @@ commands:
     permission: larpers.moderate
   banip:
     usage: /banip <joueur ou IP> [raison]
-    permission: minecraft.command.ban-ip
+    permission: larpers.admin
   listban:
     usage: /listban [players|ips]
-    permission: minecraft.command.banlist
+    permission: larpers.moderate
   register:
     description: Crée un compte joueur
     usage: /register <motdepasse>
@@ -123,12 +123,6 @@ permissions:
       larpers.anticheat.use: true
       larpers.anticheat.alerts: true
       grim.alerts: true
-      minecraft.command.ban: true
-      minecraft.command.ban-ip: true
-      minecraft.command.banlist: true
-      minecraft.command.pardon: true
-      minecraft.command.pardon-ip: true
-      minecraft.command.kick: true
   larpers.staff:
     description: Accès aux outils du staff Larry
     default: op
