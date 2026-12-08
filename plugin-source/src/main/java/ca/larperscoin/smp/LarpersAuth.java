@@ -159,6 +159,10 @@ final class LarpersAuth implements Listener {
         return true;
     }
 
+    void updateLobbyAnchor(Player player) {
+        if(plugin.getConfig().getBoolean("network.auth-only",false)&&!authenticated.containsKey(player.getUniqueId()))joinLocations.put(player.getUniqueId(),player.getLocation().clone());
+    }
+
     void handleJoin(Player player) {
         reloadAccounts();
         authenticated.remove(player.getUniqueId());
