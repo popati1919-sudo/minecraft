@@ -114,6 +114,7 @@ final class LarrySmpSpawn implements Listener {
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void damage(org.bukkit.event.entity.EntityDamageEvent e){if(e.getEntity() instanceof Player p){if(isVillage(p.getLocation()))e.setCancelled(true);else if(pending.remove(p.getUniqueId())!=null)p.sendMessage("Téléportation annulée : dégâts reçus.");}}
     @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e){if(pending.containsKey(e.getPlayer().getUniqueId())&&e.getTo()!=null&&(e.getFrom().getBlockX()!=e.getTo().getBlockX()||e.getFrom().getBlockY()!=e.getTo().getBlockY()||e.getFrom().getBlockZ()!=e.getTo().getBlockZ())){pending.remove(e.getPlayer().getUniqueId());e.getPlayer().sendMessage("Téléportation annulée : déplacement.");}}
     @EventHandler public void quit(PlayerQuitEvent e){pending.remove(e.getPlayer().getUniqueId());newcomers.remove(e.getPlayer().getUniqueId());}
+    @EventHandler(ignoreCancelled=true) public void waterFlow(org.bukkit.event.block.BlockFromToEvent e){if(isVillage(e.getBlock().getLocation()))e.setCancelled(true);}
     @EventHandler(ignoreCancelled=true) public void interact(PlayerInteractEvent e){
         if(!isVillage(e.getPlayer().getLocation()))return;
         if(e.getClickedBlock()==null){if(!plugin.isLpcAdmin(e.getPlayer()))e.setCancelled(true);return;}
