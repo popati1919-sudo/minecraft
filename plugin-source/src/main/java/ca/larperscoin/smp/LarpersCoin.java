@@ -141,6 +141,47 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         getLogger().info("Larry SMP 1.0.8 actif. Aucun claim ni protection de parcelle n'est enregistré.");
     }
 
+    // Protection du spawn uniquement, sans claims ni restriction des bases.
+    private boolean protectedSpawn(org.bukkit.Location location) {
+        if (!getConfig().getBoolean("security.spawn.enabled", true)
+                || getConfig().getBoolean("network.auth-only", false)
+                || location.getWorld() == null
+                || !location.getWorld().getName().equals(getConfig().getString("security.spawn.world", "world"))) return false;
+        int radius = Math.max(0, Math.min(256, getConfig().getInt("security.spawn.radius", 32)));
+        if (radius == 0) return false;
+        org.bukkit.Location spawn = location.getWorld().getSpawnLocation();
+        return Math.abs((long)location.getBlockX()-spawn.getBlockX()) <= radius
+                && Math.abs((long)location.getBlockZ()-spawn.getBlockZ()) <= radius;
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnBreak(org.bukkit.event.block.BlockBreakEvent event) {
+        if (protectedSpawn(event.getBlock().getLocation()) && !isLpcAdmin(event.getPlayer())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnPlace(org.bukkit.event.block.BlockPlaceEvent event) {
+        if (protectedSpawn(event.getBlock().getLocation()) && !isLpcAdmin(event.getPlayer())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnExplosion(org.bukkit.event.entity.EntityExplodeEvent event) {
+        event.blockList().removeIf(block -> protectedSpawn(block.getLocation()));
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnBlockExplosion(org.bukkit.event.block.BlockExplodeEvent event) {
+        event.blockList().removeIf(block -> protectedSpawn(block.getLocation()));
+    }
+
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST, ignoreCancelled=true)
+    public void protectSpawnPvp(org.bukkit.event.entity.EntityDamageByEntityEvent event) {
+        if (!(event.getEntity() instanceof Player victim)) return;
+        var attacker = event.getDamager();
+        if (!(attacker instanceof Player) && !(attacker instanceof Projectile projectile && projectile.getShooter() instanceof Player)) return;
+        if (protectedSpawn(victim.getLocation()) || protectedSpawn(attacker.getLocation())) event.setCancelled(true);
+    }
+
     private void disablePlayerLocatorBar(org.bukkit.World world) {
         try {
             world.setGameRule(org.bukkit.GameRule.LOCATOR_BAR, false);
