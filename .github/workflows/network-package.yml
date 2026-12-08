@@ -642,7 +642,14 @@ jobs:
       - name: Creer le ZIP reseau
         run: |
           cd package
-          zip -qr ../LarrySMP-Network.zip LarrySMP-Network
+          zip -9 -qr ../LarrySMP-Network.zip LarrySMP-Network
+          bytes=$(stat -c%s ../LarrySMP-Network.zip)
+          echo "Taille du ZIP réseau : $bytes octets (maximum 300000000)"
+          if [ "$bytes" -gt 300000000 ]; then
+            echo '::error::Le ZIP réseau dépasse 300 Mo. Publication bloquée.'
+            exit 1
+          fi
+          unzip -tq ../LarrySMP-Network.zip
 
       - name: Publier le ZIP
         id: upload
@@ -650,6 +657,7 @@ jobs:
         with:
           name: LarrySMP-Network
           path: LarrySMP-Network.zip
+          compression-level: 0
           if-no-files-found: error
           retention-days: 90
 
