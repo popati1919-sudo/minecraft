@@ -10,9 +10,6 @@ commands:
   spawn:
     description: Rejoindre le village Larry SMP
     usage: /spawn
-  survie:
-    description: Quitter le village et revenir en survie
-    usage: /survie
   helps:
     description: Ouvre le guide des commandes joueur de Larry SMP
     usage: /helps
