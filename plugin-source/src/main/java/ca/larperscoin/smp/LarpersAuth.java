@@ -291,6 +291,7 @@ final class LarpersAuth implements Listener {
         if(!player.isOnline()||!accountsReadable)return;
         if(plugin instanceof LarpersCoin core&&!core.recoverAuthenticated(player)){player.kickPlayer("Transaction en attente : contacte un administrateur.");return;}
         authenticated.put(player.getUniqueId(), true);
+        if(plugin instanceof LarpersCoin core)core.routeNewPlayerToSpawn(player);
         joinLocations.remove(player.getUniqueId());
         attempts.remove(player.getUniqueId());
         if (plugin.getConfig().getBoolean("lobby-return-compass.enabled", false)) {
