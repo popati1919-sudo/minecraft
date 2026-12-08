@@ -1,6 +1,7 @@
 package ca.larperscoin.smp;
 
 import java.util.*;
+import java.nio.file.*;
 import org.bukkit.*;
 import org.bukkit.block.Block;
 import org.bukkit.block.Sign;
@@ -9,80 +10,154 @@ import org.bukkit.block.data.type.Leaves;
 import org.bukkit.entity.Player;
 import org.bukkit.event.*;
 import org.bukkit.event.player.*;
-import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.persistence.PersistentDataType;
 import static org.bukkit.Material.*;
 
-/** A dedicated, deterministic mountain village. Never edits the survival world. */
+/** Village intégré à l'Overworld. Aucun monde supplémentaire ni bordure globale. */
 final class LarrySmpSpawn implements Listener {
-    static final String WORLD="larry_spawn_v1";
+    private static final int RADIUS=104;
     private final LarpersCoin plugin;
-    private final NamespacedKey visited,returnPoint;
+    private final NamespacedKey visited;
     private final Map<UUID,UUID> pending=new HashMap<>();
     private final Set<UUID> newcomers=new HashSet<>();
     private World world;
+    private int ox,oz,base;
+    private boolean reserved,ready;
+    private Generator design;
+    private int column,placementChunk,placementIndex;
+    private List<List<Generator.Placement>> placements;
+    private org.bukkit.scheduler.BukkitTask buildTask;
     LarrySmpSpawn(LarpersCoin plugin){
         this.plugin=plugin;
         visited=new NamespacedKey(plugin,"smp_spawn_visited");
-        returnPoint=new NamespacedKey(plugin,"smp_spawn_return");
         Bukkit.getPluginManager().registerEvents(this,plugin);
+    }
+    private Path state(){return plugin.getDataFolder().toPath().resolve("smp-village-overworld.properties");}
+    private void persist(boolean complete)throws java.io.IOException{
+        Properties p=new Properties();
+        p.setProperty("world",world.getUID().toString());p.setProperty("x",Integer.toString(ox));p.setProperty("z",Integer.toString(oz));p.setProperty("base",Integer.toString(base));p.setProperty("complete",Boolean.toString(complete));
+        Path tmp=Files.createTempFile(state().getParent(),"smp-village-",".tmp");
+        try{
+            try(var out=Files.newOutputStream(tmp)){p.store(out,"Larry SMP village");}
+            try(var ch=java.nio.channels.FileChannel.open(tmp,StandardOpenOption.WRITE)){ch.force(true);}
+            Files.move(tmp,state(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        }finally{Files.deleteIfExists(tmp);}
     }
     void initialize(){
         if(world!=null)return;
-        World loaded=Bukkit.getWorld(WORLD);
-        if(loaded!=null){world=loaded;return;}
-        java.io.File folder=new java.io.File(Bukkit.getWorldContainer(),WORLD);
-        // Refuse to adopt an unrelated pre-existing world.
-        java.io.File marker=new java.io.File(folder,"larry-village-v1.marker");
+        world=Bukkit.getWorld(plugin.getConfig().getString("smp-spawn.survival-world","world"));
+        if(world==null||world.getEnvironment()!=World.Environment.NORMAL){world=null;plugin.getLogger().warning("Village: Overworld indisponible.");return;}
         try{
-            if(folder.exists()&&!marker.isFile())throw new java.io.IOException("Nom de monde déjà utilisé");
-            if(!folder.exists()){java.nio.file.Files.createDirectories(folder.toPath());java.nio.file.Files.createFile(marker.toPath());}
-            world=WorldCreator.name(WORLD).generator(new Generator()).generateStructures(false).createWorld();
-            if(world==null)throw new IllegalStateException("WorldCreator a échoué");
-            world.setSpawnLocation(0,78,10,180f);
-            world.getWorldBorder().setCenter(0,0);world.getWorldBorder().setSize(176);
-            world.setGameRule(GameRule.DO_MOB_SPAWNING,false);
-            world.setGameRule(GameRule.DO_WEATHER_CYCLE,false);
-            world.setGameRule(GameRule.DO_DAYLIGHT_CYCLE,false);
-            world.setGameRule(GameRule.DO_FIRE_TICK,false);
-            world.setTime(1000);
-            world.setStorm(false);
-            sign(-10,78,9,"Larry SMP","Bienvenue !","/survie","pour jouer");
+            if(Files.exists(state())){
+                Properties p=new Properties();try(var in=Files.newInputStream(state())){p.load(in);}
+                if(!world.getUID().toString().equals(p.getProperty("world")))throw new IllegalStateException("Le monde a changé; ne pas reconstruire automatiquement.");
+                ox=Integer.parseInt(p.getProperty("x"));oz=Integer.parseInt(p.getProperty("z"));base=Integer.parseInt(p.getProperty("base"));
+                if(base<world.getMinHeight()+16||base+64>=world.getMaxHeight()||!insideBorder(ox,oz))throw new IllegalStateException("Zone enregistrée invalide.");
+                reserved=true;ready=Boolean.parseBoolean(p.getProperty("complete"));
+                if(ready){world.setSpawnLocation(ox,base+1,oz+10,180f);return;}
+            }else{
+                if(!findSite())throw new IllegalStateException("Aucune zone de chunks vierges trouvée; aucun terrain existant modifié.");
+                int top=world.getHighestBlockYAt(ox,oz);
+                base=Math.max(world.getMinHeight()+20,Math.min(world.getMaxHeight()-65,Math.max(77,top)));
+                persist(false);reserved=true;
+            }
+            design=new Generator();
+            placements=new ArrayList<>(design.plan.values());
+            column=0;placementChunk=0;placementIndex=0;
+            buildTask=Bukkit.getScheduler().runTaskTimer(plugin,this::buildStep,1L,1L);
+            plugin.getLogger().info("Construction du village dans l'Overworld à "+ox+", "+oz+". Zone réservée jusqu'à la fin.");
+        }catch(Exception e){plugin.getLogger().severe("Village non installé : "+e.getMessage());}
+    }
+    private boolean insideBorder(int x,int z){
+        if(Math.abs((long)x)>29999000L||Math.abs((long)z)>29999000L)return false;
+        for(int dx:new int[]{-RADIUS,RADIUS})for(int dz:new int[]{-RADIUS,RADIUS})
+            if(!world.getWorldBorder().isInside(new Location(world,x+dx,80,z+dz)))return false;
+        return true;
+    }
+    private boolean virgin(int x,int z){
+        if(!insideBorder(x,z))return false;
+        for(int cx=Math.floorDiv(x-RADIUS,16);cx<=Math.floorDiv(x+RADIUS,16);cx++)
+            for(int cz=Math.floorDiv(z-RADIUS,16);cz<=Math.floorDiv(z+RADIUS,16);cz++)
+                if(world.isChunkGenerated(cx,cz)||world.isChunkLoaded(cx,cz))return false;
+        return true;
+    }
+    private boolean findSite(){
+        Location old=world.getSpawnLocation();
+        int sx=Math.floorDiv(old.getBlockX(),16)*16,sz=Math.floorDiv(old.getBlockZ(),16)*16;
+        for(int d=512;d<=2048;d+=512)for(int dx:new int[]{-d,0,d})for(int dz:new int[]{-d,0,d}){
+            if(dx==0&&dz==0)continue;
+            if(virgin(sx+dx,sz+dz)){ox=sx+dx;oz=sz+dz;return true;}
+        }
+        return false;
+    }
+    private void put(int x,int y,int z,Material m){world.getBlockAt(ox+x,base+y-77,oz+z).setType(m,false);}
+    private void column(int x,int z){
+        int edge=Math.max(Math.abs(x),Math.abs(z));
+        int natural=world.getHighestBlockYAt(ox+x,oz+z);
+        int desired=base+design.terrain(x,z)-77;
+        if(edge>84){double blend=(edge-84)/20.0;desired=(int)Math.round(desired*(1-blend)+natural*blend);}
+        desired=Math.max(world.getMinHeight()+5,Math.min(world.getMaxHeight()-2,desired));
+        if(edge>=RADIUS)return;
+        // Only virgin terrain is reshaped. Preserve underground terrain below the surface.
+        for(int y=natural;y>desired;y--)world.getBlockAt(ox+x,y,oz+z).setType(AIR,false);
+        for(int y=Math.min(natural,desired-3);y<desired;y++)
+            world.getBlockAt(ox+x,y,oz+z).setType(y>=desired-3?DIRT:STONE,false);
+        Material surface=desired>base+39?SNOW_BLOCK:desired>base+14?design.rock(x,z,desired):GRASS_BLOCK;
+        world.getBlockAt(ox+x,desired,oz+z).setType(surface,false);
+        if(design.pond(x,z)&&!design.path(x,z))for(int y=desired+1;y<=base;y++)world.getBlockAt(ox+x,y,oz+z).setType(WATER,false);
+        if(design.path(x,z))world.getBlockAt(ox+x,desired,oz+z).setType(Math.abs(x)==3||Math.abs(z)==3?STONE_BRICKS:GRAVEL,false);
+    }
+    private void buildStep(){
+        if(!reserved||ready)return;
+        try{
+            long deadline=System.nanoTime()+4_000_000L;
+            int width=RADIUS*2+1,total=width*width;
+            while(column<total&&System.nanoTime()<deadline){
+                int x=column/width-RADIUS,z=column%width-RADIUS;column(x,z);column++;
+            }
+            if(column<total)return;
+            // Plan uses chunk-local positions; recover offsets using the map keys.
+            if(placementChunk<placements.size()){
+                while(placementChunk<placements.size()&&System.nanoTime()<deadline){
+                    var list=placements.get(placementChunk);
+                    while(placementIndex<list.size()&&System.nanoTime()<deadline){
+                        var p=list.get(placementIndex++);
+                        world.getBlockAt(ox+p.x(),base+p.y()-77,oz+p.z()).setBlockData(p.data(),false);
+                    }
+                    if(placementIndex==list.size()){placementChunk++;placementIndex=0;}
+                }
+                if(placementChunk<placements.size())return;
+            }
+            sign(-10,78,9,"Larry SMP","Bienvenue !","Suis les chemins","vers la survie");
             sign(-20,78,19,"MARCHÉ","/shop","/sell","/ah");
             sign(20,78,19,"CLANS","/clan","/top","/bounty");
             sign(-20,78,-19,"QUÊTES","/quests","/succes","/helps");
             sign(20,78,-19,"COMMUNAUTÉ","/trade","/lottery","/balance");
-            sign(0,78,66,"SURVIE","/survie","Retour","au monde SMP");
-            sign(0,78,-66,"SURVIE","/survie","","");
-            sign(66,78,0,"SURVIE","/survie","","");
-            sign(-66,78,0,"SURVIE","/survie","","");
-            world.save();
-            plugin.getLogger().info("Village Larry SMP prêt : "+WORLD);
-        }catch(Exception e){world=null;plugin.getLogger().severe("Village indisponible : "+e.getMessage());}
+            for(int[] p:new int[][]{{0,66},{0,-66},{66,0},{-66,0}})sign(p[0]+(p[0]==0?4:0),78,p[1]+(p[1]==0?4:0),"SURVIE","Continue à pied","Zone libre","après le village");
+            world.setSpawnLocation(ox,base+1,oz+10,180f);
+            world.save();persist(true);ready=true;
+            buildTask.cancel();design=null;placements=null;
+            plugin.getLogger().info("Village SMP terminé dans "+world.getName()+" : "+ox+", "+oz);
+            for(Player p:Bukkit.getOnlinePlayers())if(newcomers.contains(p.getUniqueId()))firstArrival(p);
+        }catch(Exception e){if(buildTask!=null)buildTask.cancel();plugin.getLogger().severe("Construction interrompue; zone conservée pour reprise : "+e.getMessage());}
     }
     private void sign(int x,int y,int z,String... lines){
-        Block block=world.getBlockAt(x,y,z);
+        Block block=world.getBlockAt(ox+x,base+y-77,oz+z);
         if(!block.getType().isAir()&&block.getType()!=SPRUCE_SIGN)return;
         block.setType(SPRUCE_SIGN,false);
         if(block.getState() instanceof Sign sign){for(int i=0;i<Math.min(4,lines.length);i++)sign.setLine(i,lines[i]);sign.update(true,false);}
     }
-    boolean isVillage(Location loc){return loc.getWorld()!=null&&WORLD.equals(loc.getWorld().getName());}
+    boolean isVillage(Location l){return reserved&&world!=null&&l.getWorld()==world&&Math.abs((long)l.getBlockX()-ox)<=RADIUS&&Math.abs((long)l.getBlockZ()-oz)<=RADIUS;}
     void firstArrival(Player p){
-        if(!newcomers.remove(p.getUniqueId())||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
-        Bukkit.getScheduler().runTaskLater(plugin,()->{
-            if(world!=null&&plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&!isVillage(p.getLocation())&&p.teleport(world.getSpawnLocation())){
-                p.getPersistentDataContainer().set(visited,PersistentDataType.BYTE,(byte)1);
-                p.sendMessage(ChatColor.GOLD+"Bienvenue au village Larry SMP ! "+ChatColor.GRAY+"Utilise /survie pour commencer.");
-            }
-        },20L);
+        if(!ready||!newcomers.remove(p.getUniqueId())||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
+        if(plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&p.teleport(world.getSpawnLocation())){
+            p.getPersistentDataContainer().set(visited,PersistentDataType.BYTE,(byte)1);
+            p.sendMessage(ChatColor.GOLD+"Bienvenue au village Larry SMP ! "+ChatColor.GRAY+"Suis les chemins pour partir en survie.");
+        }
     }
-    boolean command(Player p,boolean leave){
-        if(world==null){p.sendMessage("Le village n'est pas encore disponible.");return true;}
+    boolean command(Player p){
+        if(!ready){p.sendMessage("Le village est en construction ou indisponible.");return true;}
         if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL){p.sendMessage("Téléportation réservée au mode survie authentifié.");return true;}
-        boolean inside=isVillage(p.getLocation());
-        if(leave!=inside){p.sendMessage(leave?"Tu es déjà dans le monde de survie.":"Tu es déjà au spawn.");return true;}
-        World survival=Bukkit.getWorld(plugin.getConfig().getString("smp-spawn.survival-world","world"));
-        if(survival==null||survival==world){p.sendMessage("Monde de survie indisponible.");return true;}
         UUID token=UUID.randomUUID();
         if(pending.putIfAbsent(p.getUniqueId(),token)!=null){p.sendMessage("Téléportation déjà en cours.");return true;}
         Location start=p.getLocation().clone();
@@ -90,39 +165,22 @@ final class LarrySmpSpawn implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin,()->{
             if(!pending.remove(p.getUniqueId(),token))return;
             if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL||p.getWorld()!=start.getWorld()||p.getLocation().distanceSquared(start)>0.25){if(p.isOnline())p.sendMessage("Téléportation annulée.");return;}
-            Location dest=leave?restore(p,survival):world.getSpawnLocation();
-            if(leave){if(!safe(dest)){p.sendMessage("Destination dangereuse. Demande à un administrateur.");return;}}
-            else p.getPersistentDataContainer().set(returnPoint,PersistentDataType.STRING,start.getWorld().getUID()+","+start.getX()+","+start.getY()+","+start.getZ()+","+start.getYaw()+","+start.getPitch());
-            if(p.teleport(dest)){if(leave)p.getPersistentDataContainer().remove(returnPoint);else p.getPersistentDataContainer().set(visited,PersistentDataType.BYTE,(byte)1);}
+            p.teleport(world.getSpawnLocation());
         },100L);
         return true;
     }
-    private Location restore(Player p,World fallback){
-        String raw=p.getPersistentDataContainer().get(returnPoint,PersistentDataType.STRING);
-        if(raw!=null)try{
-            String[] a=raw.split(",");World w=Bukkit.getWorld(UUID.fromString(a[0]));
-            if(w!=null&&w!=world){Location l=new Location(w,Double.parseDouble(a[1]),Double.parseDouble(a[2]),Double.parseDouble(a[3]),Float.parseFloat(a[4]),Float.parseFloat(a[5]));if(safe(l))return l;}
-        }catch(RuntimeException ignored){}
-        return fallback.getSpawnLocation();
-    }
-    private boolean safe(Location l){
-        if(l==null||l.getWorld()==null||!Double.isFinite(l.getX())||!Double.isFinite(l.getY())||!Double.isFinite(l.getZ())||!l.getWorld().getWorldBorder().isInside(l))return false;
-        Block feet=l.getBlock(),head=feet.getRelative(0,1,0),floor=feet.getRelative(0,-1,0);
-        return feet.isPassable()&&head.isPassable()&&!feet.isLiquid()&&!head.isLiquid()&&floor.getType().isSolid()&&!Set.of(MAGMA_BLOCK,CACTUS,CAMPFIRE,SOUL_CAMPFIRE).contains(floor.getType());
-    }
     @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){if(!e.getPlayer().hasPlayedBefore())newcomers.add(e.getPlayer().getUniqueId());}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void damage(org.bukkit.event.entity.EntityDamageEvent e){if(e.getEntity() instanceof Player p){if(isVillage(p.getLocation()))e.setCancelled(true);else if(pending.remove(p.getUniqueId())!=null)p.sendMessage("Téléportation annulée : dégâts reçus.");}}
-    @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e){if(pending.containsKey(e.getPlayer().getUniqueId())&&e.getTo()!=null&&(e.getFrom().getBlockX()!=e.getTo().getBlockX()||e.getFrom().getBlockY()!=e.getTo().getBlockY()||e.getFrom().getBlockZ()!=e.getTo().getBlockZ())){pending.remove(e.getPlayer().getUniqueId());e.getPlayer().sendMessage("Téléportation annulée : déplacement.");}}
-    @EventHandler public void quit(PlayerQuitEvent e){pending.remove(e.getPlayer().getUniqueId());newcomers.remove(e.getPlayer().getUniqueId());}
-    @EventHandler(ignoreCancelled=true) public void waterFlow(org.bukkit.event.block.BlockFromToEvent e){if(isVillage(e.getBlock().getLocation()))e.setCancelled(true);}
-    @EventHandler(ignoreCancelled=true) public void interact(PlayerInteractEvent e){
-        if(!isVillage(e.getPlayer().getLocation()))return;
-        if(e.getClickedBlock()==null){if(!plugin.isLpcAdmin(e.getPlayer()))e.setCancelled(true);return;}
-        if(e.getClickedBlock().getState() instanceof Sign&&Math.max(Math.abs(e.getClickedBlock().getX()),Math.abs(e.getClickedBlock().getZ()))==66){e.setCancelled(true);command(e.getPlayer(),true);return;}
-        if(!plugin.isLpcAdmin(e.getPlayer()))e.setCancelled(true);
+    @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e){
+        if(e.getTo()==null)return;
+        if(!ready&&isVillage(e.getTo())&&!isVillage(e.getFrom())){e.setCancelled(true);return;}
+        if(pending.containsKey(e.getPlayer().getUniqueId())&&(e.getFrom().getBlockX()!=e.getTo().getBlockX()||e.getFrom().getBlockY()!=e.getTo().getBlockY()||e.getFrom().getBlockZ()!=e.getTo().getBlockZ())){pending.remove(e.getPlayer().getUniqueId());e.getPlayer().sendMessage("Téléportation annulée : déplacement.");}
     }
-
-    static final class Generator extends ChunkGenerator {
+    @EventHandler public void quit(PlayerQuitEvent e){pending.remove(e.getPlayer().getUniqueId());newcomers.remove(e.getPlayer().getUniqueId());}
+    @EventHandler(ignoreCancelled=true) public void waterFlow(org.bukkit.event.block.BlockFromToEvent e){if(isVillage(e.getBlock().getLocation())&&e.getBlock().getType()==WATER)e.setCancelled(true);}
+    @EventHandler(ignoreCancelled=true) public void interact(PlayerInteractEvent e){if(isVillage(e.getPlayer().getLocation())&&!plugin.isLpcAdmin(e.getPlayer())&&e.getClickedBlock()!=null&&isVillage(e.getClickedBlock().getLocation()))e.setCancelled(true);}
+    @EventHandler(ignoreCancelled=true) public void mob(org.bukkit.event.entity.CreatureSpawnEvent e){if(isVillage(e.getLocation())&&e.getEntity() instanceof org.bukkit.entity.Monster)e.setCancelled(true);}
+    static final class Generator {
         private record Placement(int x,int y,int z,BlockData data){}
         private final Map<Long,List<Placement>> plan=new HashMap<>();
         private final Map<Material,BlockData> materials=new EnumMap<>(Material.class);
@@ -132,7 +190,7 @@ final class LarrySmpSpawn implements Listener {
         private long key(int x,int z){return ((long)x<<32)^(z&0xffffffffL);}
         private BlockData data(Material m){return materials.computeIfAbsent(m,Material::createBlockData);}
         private void put(int x,int y,int z,Material m){put(x,y,z,data(m));}
-        private void put(int x,int y,int z,BlockData d){plan.computeIfAbsent(key(Math.floorDiv(x,16),Math.floorDiv(z,16)),k->new ArrayList<>()).add(new Placement(Math.floorMod(x,16),y,Math.floorMod(z,16),d));}
+        private void put(int x,int y,int z,BlockData d){plan.computeIfAbsent(key(Math.floorDiv(x,16),Math.floorDiv(z,16)),k->new ArrayList<>()).add(new Placement(x,y,z,d));}
         private int hash(int x,int z,int salt){return Math.floorMod(x*73471+z*19391+salt*9176,997);}
         private Material rock(int x,int z,int h){return switch(hash(x,z,h)%7){case 0->ANDESITE;case 1->TUFF;case 2->COBBLESTONE;default->STONE;};}
         private boolean path(int x,int z){return Math.abs(x)<=3||Math.abs(z)<=3;}
@@ -147,25 +205,6 @@ final class LarrySmpSpawn implements Listener {
             double edge=Math.max(0,Math.max(Math.abs(x),Math.abs(z))-46);
             return Math.max(75,Math.min(138,77+(int)Math.max(mountain,edge*.22*(1+Math.sin(x*.09+z*.11)))));
         }
-        @Override public ChunkData generateChunkData(World w,Random random,int chunkX,int chunkZ,BiomeGrid biome){
-            ChunkData chunk=createChunkData(w);
-            for(int lx=0;lx<16;lx++)for(int lz=0;lz<16;lz++){
-                int x=chunkX*16+lx,z=chunkZ*16+lz,h=terrain(x,z);
-                chunk.setRegion(lx,w.getMinHeight(),lz,lx+1,w.getMinHeight()+1,lz+1,BEDROCK);
-                chunk.setRegion(lx,w.getMinHeight()+1,lz,lx+1,h-3,lz+1,STONE);
-                for(int y=h-3;y<=h;y++)chunk.setBlock(lx,y,lz,y==h?(h>116?SNOW_BLOCK:h>91?rock(x,z,y):GRASS_BLOCK):(h>91?rock(x,z,y):DIRT));
-                if(pond(x,z)&&!path(x,z)){for(int y=h+1;y<=77;y++)chunk.setBlock(lx,y,lz,WATER);}
-                if(path(x,z)&&Math.max(Math.abs(x),Math.abs(z))<=84)chunk.setBlock(lx,77,lz,Math.abs(x)==3||Math.abs(z)==3?STONE_BRICKS:GRAVEL);
-            }
-            for(Placement p:plan.getOrDefault(key(chunkX,chunkZ),List.of()))chunk.setBlock(p.x,p.y,p.z,p.data);
-            return chunk;
-        }
-        @Override public boolean shouldGenerateNoise(){return false;}
-        @Override public boolean shouldGenerateSurface(){return false;}
-        @Override public boolean shouldGenerateCaves(){return false;}
-        @Override public boolean shouldGenerateDecorations(){return false;}
-        @Override public boolean shouldGenerateMobs(){return false;}
-        @Override public boolean shouldGenerateStructures(){return false;}
         private void plaza(){
             for(int x=-21;x<=21;x++)for(int z=-21;z<=21;z++){
                 double r=Math.hypot(x,z);if(r>21)continue;
