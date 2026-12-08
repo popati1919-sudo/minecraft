@@ -138,7 +138,7 @@ final class LarrySmpSpawn implements Listener {
             double blend=smooth((edge-76.0)/(RADIUS-76.0));
             desired=(int)Math.round(desired*(1-blend)+natural*blend);
             if(cross<=3)desired=road;
-            else if(cross<14)desired=(int)Math.round(desired*(1-(1-smooth((cross-3.0)/11.0)))+road*(1-smooth((cross-3.0)/11.0)));
+            else if(cross<14){double shoulder=smooth((cross-3.0)/11.0);desired=(int)Math.round(desired*shoulder+road*(1-shoulder));}
         }
         desired=Math.max(world.getMinHeight()+5,Math.min(world.getMaxHeight()-2,desired));
         // Clear previous generated scenery above the new surface, including floating tree/soil remnants.
@@ -273,7 +273,7 @@ final class LarrySmpSpawn implements Listener {
             }
             tree(0,0,79,true,10);
             for(int i=0;i<16;i++){double a=i*Math.PI/8;int x=(int)Math.round(23*Math.cos(a)),z=(int)Math.round(23*Math.sin(a));if(!path(x,z))lamp(x,z,78);}
-            for(int t=26;t<=50;t+=8)for(int sign:new int[]{-1,1})for(int side:new int[]{-5,5}){lamp(side,sign*t,78);lamp(sign*t,side,78);}
+            for(int t=26;t<=42;t+=8)for(int sign:new int[]{-1,1})for(int side:new int[]{-5,5}){lamp(side,sign*t,78);lamp(sign*t,side,78);}
         }
         private void lamp(int x,int z,int y){put(x,y,z,STONE_BRICKS);put(x,y+1,z,SPRUCE_FENCE);put(x,y+2,z,SPRUCE_FENCE);put(x,y+3,z,LANTERN);}
         private void tree(int x,int z,int y,boolean cherry,int height){
@@ -372,7 +372,11 @@ final class LarrySmpSpawn implements Listener {
             // Embed the sign in a rocky backing rather than leave it floating.
             for(int x=-20;x<=20;x++)for(int z=-74;z<=-68;z++){
                 int top=117-Math.max(0,Math.abs(x)-15);
-                for(int y=terrain(x,z)+1;y<=top;y++)put(x,y,z,rock(x,z,y));
+                for(int y=terrain(x,z)+1;y<=top;y++){
+                    // The northern exit remains open under the rock arch.
+                    if(Math.abs(x)<=10&&y<98)continue;
+                    put(x,y,z,rock(x,z,y));
+                }
             }
             for(int x=-17;x<=17;x++)for(int y=101;y<=116;y++)put(x,y,-67,DARK_OAK_PLANKS);
             for(int i=0;i<8;i++){int left=i<5?-14+i*6:-8+(i-5)*6,top=i<5?114:107;for(int row=0;row<5;row++)for(int col=0;col<5;col++)if(glyphs[i][row].charAt(col)=='1')put(left+col,top-row,-66,i<5?WHITE_CONCRETE:PURPLE_CONCRETE);}
