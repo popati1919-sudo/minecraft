@@ -223,7 +223,7 @@ final class LarpersWebDashboard {
                 if(commandText==null){send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Commande JSON invalide\"}");return;}
                 commandText=commandText.trim();
                 if (commandText.startsWith("/")) commandText = commandText.substring(1).trim();
-                if (commandText.isEmpty() || commandText.indexOf('\n') >= 0 || commandText.indexOf('\r') >= 0) {
+                if (commandText.isEmpty() || commandText.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) {
                     send(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Commande invalide\"}");
                     return;
                 }
