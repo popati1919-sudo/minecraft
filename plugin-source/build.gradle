@@ -27,7 +27,13 @@ tasks.withType(JavaCompile).configureEach {
 jar { archiveBaseName = 'LarpersCoin'; archiveVersion = project.version }
 
 sourceSets {
-    test { java.exclude 'ca/larperscoin/smp/AntiDuplicationTest.java' }
+    test { java.exclude 'ca/larperscoin/smp/AntiDuplicationTest.java', 'ca/larperscoin/smp/WebInputPolicyTest.java' }
+    webInputPolicy {
+        java.srcDir 'src/test/java'
+        java.include 'ca/larperscoin/smp/WebInputPolicyTest.java'
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
     antiDuplication {
         java.srcDir 'src/test/java'
         java.include 'ca/larperscoin/smp/AntiDuplicationTest.java'
@@ -44,8 +50,8 @@ tasks.register('antiDuplicationTest', JavaExec) {
 tasks.named('check') { dependsOn 'antiDuplicationTest' }
 
 tasks.register('webInputPolicyTest', JavaExec) {
-    dependsOn testClasses
-    classpath = sourceSets.test.runtimeClasspath
+    dependsOn webInputPolicyClasses
+    classpath = sourceSets.webInputPolicy.runtimeClasspath
     mainClass = 'ca.larperscoin.smp.WebInputPolicyTest'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }
