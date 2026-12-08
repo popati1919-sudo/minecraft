@@ -9,3 +9,8 @@ La construction progressive réserve une zone de 209 × 209 blocs comprenant le 
 Le fichier `smp-village-overworld.properties` garde la zone réservée et l'état de construction. Ne pas le supprimer ou modifier pendant la génération. Sauvegarder avant mise à jour. L'ancien monde `larry_spawn_v1`, si présent, n'est pas supprimé automatiquement. Tester les anciens joueurs qui s'y trouvaient avant la migration.
 
 Configuration : `smp-spawn.enabled` (true), `smp-spawn.first-arrival` (true), `smp-spawn.survival-world` (world). Vérifier en jeu le rendu, les sorties, les protections et le temps de génération avant ouverture.
+
+## Révision 2 — réparation du terrain
+À la mise à jour, la zone déjà réservée est reconstruite automatiquement sur place (y compris les bâtiments du village). Sauvegarder le SMP avant installation : les modifications manuelles dans cette zone peuvent être remplacées. Aucun bloc n'est modifié au-delà de la zone réservée. La construction se met en pause si un joueur est dans la zone ; laisser le SMP vide pendant les travaux et surveiller la console jusqu'au message de fin. Les sorties utilisent des pentes vers le terrain naturel, des accotements plus larges et des entrées ouvertes. Un dénivelé extrême au bord peut encore nécessiter une retouche manuelle.
+
+Le lobby d'authentification utilise désormais un monde void dédié `larry_auth_void` sans aucun bloc ni plateforme. Le vol reste activé. L'ancien monde du lobby est conservé.
