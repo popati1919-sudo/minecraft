@@ -628,7 +628,7 @@ jobs:
       - name: Ajouter profil 16 Go et vérifier le package
         shell: bash
         run: |
-          cp OPTIMISER-16GO.ps1 SAUVEGARDE-ARRET.ps1 VERIFIER-SAUVEGARDE.ps1 package/LarrySMP-Network/
+          cp OPTIMISER-16GO.ps1 SAUVEGARDE-ARRET.ps1 VERIFIER-SAUVEGARDE.ps1 INSTALLER-SAUVEGARDE-HORAIRE.ps1 package/LarrySMP-Network/
           mkdir -p package/LarrySMP-Network/docs
           cp docs/PERFORMANCE-100-JOUEURS.md docs/PHASE-1-SECURITE.md package/LarrySMP-Network/docs/
           grep -Fx -- '-Xmx9G' package/LarrySMP-Network/SMP/larry-heap.args
