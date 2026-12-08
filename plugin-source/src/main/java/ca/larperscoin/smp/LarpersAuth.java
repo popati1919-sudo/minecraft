@@ -107,6 +107,7 @@ final class LarpersAuth implements Listener {
             plugin.getConfig().set("auth.proxy-authenticated", false);
         }
         plugin.getConfig().addDefault("auth.remember-ip", false);
+        plugin.getConfig().addDefault("auth.password-required-names", java.util.List.of("12felix122"));
         plugin.getConfig().addDefault("auth.connect-to-smp", false);
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin, "BungeeCord");
         plugin.getConfig().options().copyDefaults(true);
@@ -137,7 +138,10 @@ final class LarpersAuth implements Listener {
         if(!accountsReadable || playerName==null || !playerName.matches("[A-Za-z0-9_]{3,16}"))return false;
         String path = accountPath(playerName);
         if (!accounts.contains(path + ".hash")) return false;
+        String boundUuid=accounts.getString(path+".uuid","");
+        if(boundUuid.isBlank())return false; // Never release an unverified legacy identity.
         accounts.set(path, null);
+        accounts.set(path+".uuid",boundUuid);
         long resetAt=System.currentTimeMillis();accounts.set("revoked." + playerName.toLowerCase(Locale.ROOT),resetAt);
         accounts.set("reset-version."+playerName.toLowerCase(Locale.ROOT),resetAt);
         if(!save())return false;
@@ -179,6 +183,8 @@ final class LarpersAuth implements Listener {
             }
             String path = accountPath(player.getName());
             if (!mustReRegister && !revokedNow && plugin.getConfig().getBoolean("auth.remember-ip", false)
+                    && !player.isOp() && !player.hasPermission("larpers.staff") && !player.hasPermission("larpers.admin")
+                    && !plugin.getConfig().getStringList("auth.password-required-names").stream().anyMatch(n->n.equalsIgnoreCase(player.getName()))
                     && accountsReadable && player.getAddress()!=null && player.getAddress().getAddress()!=null
                     && accounts.getLong(path+".ip-expires",0)>System.currentTimeMillis()
                     && accounts.contains(path + ".hash") && accounts.contains(path + ".ip-hash")
