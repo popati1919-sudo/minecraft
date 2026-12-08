@@ -199,7 +199,7 @@ jobs:
           kick-existing-players = false
           ping-passthrough = "DISABLED"
           sample-players-in-ping = false
-          enable-player-address-logging = true
+          enable-player-address-logging = false
 
           [servers]
           lobby = "127.0.0.1:25566"
@@ -211,7 +211,7 @@ jobs:
           [advanced]
           compression-threshold = 256
           compression-level = -1
-          login-ratelimit = 3000
+          login-ratelimit = 5000
           connection-timeout = 5000
           read-timeout = 30000
           haproxy-protocol = false
@@ -628,9 +628,9 @@ jobs:
       - name: Ajouter profil 16 Go et vérifier le package
         shell: bash
         run: |
-          cp OPTIMISER-16GO.ps1 package/LarrySMP-Network/
+          cp OPTIMISER-16GO.ps1 SAUVEGARDE-ARRET.ps1 VERIFIER-SAUVEGARDE.ps1 package/LarrySMP-Network/
           mkdir -p package/LarrySMP-Network/docs
-          cp docs/PERFORMANCE-100-JOUEURS.md package/LarrySMP-Network/docs/
+          cp docs/PERFORMANCE-100-JOUEURS.md docs/PHASE-1-SECURITE.md package/LarrySMP-Network/docs/
           grep -Fx -- '-Xmx9G' package/LarrySMP-Network/SMP/larry-heap.args
           grep -Fx -- '-Xmx1G' package/LarrySMP-Network/Lobby/larry-heap.args
           grep -Fx 'max-players=100' package/LarrySMP-Network/SMP/server.properties
