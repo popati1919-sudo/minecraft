@@ -182,6 +182,9 @@ final class LarpersWebDashboard {
     private void handle(HttpExchange exchange) throws IOException {
         try {
             String path = exchange.getRequestURI().getPath();
+            if (!WebInputPolicy.clean(path, 128) || exchange.getRequestURI().toString().length() > 4096) {
+                send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Requête invalide\"}");return;
+            }
             if (path.equals("/") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "text/html; charset=utf-8", PAGE);
                 return;
@@ -192,6 +195,12 @@ final class LarpersWebDashboard {
                 exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer");
                 send(exchange, 401, "application/json; charset=utf-8", "{\"error\":\"Authentification administrateur requise\"}");
                 return;
+            }
+            if ("POST".equals(exchange.getRequestMethod())) {
+                String type = exchange.getRequestHeaders().getFirst("Content-Type");
+                if (type == null || !type.split(";",2)[0].trim().equalsIgnoreCase("application/json")) {
+                    send(exchange,415,"application/json; charset=utf-8","{\"error\":\"JSON requis\"}");return;
+                }
             }
             if (path.equals("/api/status") && exchange.getRequestMethod().equals("GET")) {
                 send(exchange, 200, "application/json; charset=utf-8", statusJsonOnMainThread());
@@ -223,7 +232,7 @@ final class LarpersWebDashboard {
                 if(commandText==null){send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Commande JSON invalide\"}");return;}
                 commandText=commandText.trim();
                 if (commandText.startsWith("/")) commandText = commandText.substring(1).trim();
-                if (commandText.isEmpty() || commandText.codePoints().anyMatch(c -> Character.isISOControl(c) || Character.getType(c) == Character.FORMAT)) {
+                if (!WebInputPolicy.command(commandText, plugin.getConfig().getBoolean("web-admin.unrestricted-commands", false))) {
                     send(exchange, 400, "application/json; charset=utf-8", "{\"error\":\"Commande invalide\"}");
                     return;
                 }
@@ -257,14 +266,15 @@ final class LarpersWebDashboard {
                 return;
             }
             if (path.equals("/api/suggest") && exchange.getRequestMethod().equals("GET")) {
-                String query = exchange.getRequestURI().getRawQuery();
-                String prefix = "";
-                if (query != null) for (String part : query.split("&")) {
-                    String[] pair = part.split("=", 2);
-                    if (pair.length == 2 && pair[0].equals("q")) prefix = URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
-                }
-                if(prefix.length()>256){send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Suggestion trop longue\"}");return;}
+                String prefix = WebInputPolicy.query(exchange.getRequestURI().getRawQuery(), "q", 256);
+                if(prefix==null){send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Suggestion trop longue\"}");return;}
                 final String completionInput = prefix.startsWith("/") ? prefix.substring(1) : prefix;
+                if (completionInput.contains(";") || completionInput.contains("--") || completionInput.contains("/*") || completionInput.contains("*/")) {
+                    send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Suggestion invalide\"}");return;
+                }
+                if (completionInput.contains(" ") && !WebInputPolicy.command(completionInput, plugin.getConfig().getBoolean("web-admin.unrestricted-commands", false))) {
+                    send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Suggestion refusée\"}");return;
+                }
                 java.util.concurrent.CompletableFuture<List<String>> result = new java.util.concurrent.CompletableFuture<>();
                 var task=Bukkit.getScheduler().runTask(plugin, () -> {
                     if(result.isCancelled())return;
@@ -308,13 +318,10 @@ final class LarpersWebDashboard {
                 return;
             }
             if (path.equals("/api/player") && exchange.getRequestMethod().equals("GET")) {
-                String requested = "";
-                String query = exchange.getRequestURI().getRawQuery();
-                if (query != null) for (String part : query.split("&")) {
-                    String[] pair = part.split("=", 2);
-                    if (pair.length == 2 && pair[0].equals("name")) requested = URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
+                final String playerName = WebInputPolicy.query(exchange.getRequestURI().getRawQuery(), "name", 17);
+                if (!WebInputPolicy.player(playerName)) {
+                    send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Pseudo invalide\"}");return;
                 }
-                final String playerName = requested;
                 java.util.concurrent.CompletableFuture<String> result = new java.util.concurrent.CompletableFuture<>();
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     Player target = Bukkit.getPlayerExact(playerName);
@@ -332,7 +339,7 @@ final class LarpersWebDashboard {
                 if(request.length>1024){send(exchange,413,"application/json; charset=utf-8","{\"error\":\"Requête trop grande\"}");return;}
                 String body=new String(request,StandardCharsets.UTF_8);
                 String playerName=parseStringField(body,"player",16);
-                if(playerName==null||!playerName.matches("[A-Za-z0-9_]{3,16}")){send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Pseudo invalide\"}");return;}
+                if(!WebInputPolicy.resetPlayer(playerName)){send(exchange,400,"application/json; charset=utf-8","{\"error\":\"Pseudo invalide\"}");return;}
                 java.util.concurrent.CompletableFuture<Boolean> result = new java.util.concurrent.CompletableFuture<>();
                 long deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(10);
                 var task=Bukkit.getScheduler().runTask(plugin, () -> {if(System.nanoTime()<deadline && !result.isCancelled())result.complete(core.resetAuthAccount(playerName));});
