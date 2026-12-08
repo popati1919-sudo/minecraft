@@ -91,7 +91,8 @@ final class LarpersWebDashboard {
             System.setProperty("sun.net.httpserver.maxReqTime","10");
             System.setProperty("sun.net.httpserver.maxRspTime","20");
             File file = new File(plugin.getDataFolder(), "web-admin.yml");
-            YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
+            YamlConfiguration cfg = new YamlConfiguration();
+            if (file.exists()) cfg.load(file);
             token = cfg.getString("token", "");
             if (token == null || token.length() < 40) {
                 byte[] bytes = new byte[32];
@@ -103,6 +104,9 @@ final class LarpersWebDashboard {
                         + file.getAbsolutePath() + " — ne le partage jamais.");
             }
             String bind = plugin.getConfig().getString("web-admin.bind", "127.0.0.1");
+            if (!"127.0.0.1".equals(bind) && !"::1".equals(bind)) {
+                throw new IOException("Dashboard: adresse non locale refusée; utiliser un tunnel HTTPS authentifié.");
+            }
             int port = Math.max(1, Math.min(65535, plugin.getConfig().getInt("web-admin.port", 8765)));
             try {
                 server = HttpServer.create(new InetSocketAddress(bind, port), 32);
@@ -133,7 +137,10 @@ final class LarpersWebDashboard {
                     while (consoleLines.size() > 400) consoleLines.pollFirst();
                     if (record.getThrown() != null) {
                         String detail = record.getThrown().toString();
-                        consoleLines.addLast(java.time.LocalTime.now().withNano(0) + " [ERROR] " + detail);
+                        if (!detail.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(/login|/register|password|mot de passe|webhook|authorization|token|jeton|secret).*")) {
+                            consoleLines.addLast(java.time.LocalTime.now().withNano(0) + " [ERROR] " + detail);
+                            while (consoleLines.size() > 400) consoleLines.pollFirst();
+                        }
                     }
                 }
                 @Override public void flush() { }
@@ -541,7 +548,9 @@ final class LarpersWebDashboard {
         exchange.getResponseHeaders().set("Content-Type", type);
         exchange.getResponseHeaders().set("Cache-Control", "no-store");
         exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
-        exchange.getResponseHeaders().set("Content-Security-Policy", "default-src 'self' 'unsafe-inline'; connect-src 'self'");
+        exchange.getResponseHeaders().set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
+        exchange.getResponseHeaders().set("X-Frame-Options", "DENY");
+        exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(code, bytes.length);
         exchange.getResponseBody().write(bytes);
