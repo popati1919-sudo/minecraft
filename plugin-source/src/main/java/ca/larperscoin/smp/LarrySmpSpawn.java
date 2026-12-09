@@ -25,6 +25,9 @@ final class LarrySmpSpawn implements Listener {
     private boolean reserved,ready;
     private Generator design;
     private int column,placementChunk,placementIndex;
+    private final List<int[]> terrainColumns=new ArrayList<>();
+    private Chunk preparedChunk;
+    private long nextProgress;
     private final int[] exitHeights=new int[4];
     private long nextNotice;
     private boolean sampled;
@@ -69,6 +72,13 @@ final class LarrySmpSpawn implements Listener {
             design=new Generator();
             placements=new ArrayList<>(design.plan.values());
             column=0;placementChunk=0;placementIndex=0;
+            terrainColumns.clear();
+            // Finish contiguous chunks instead of repeatedly loading strips of the world.
+            for(int cx=Math.floorDiv(ox-RADIUS+1,16);cx<=Math.floorDiv(ox+RADIUS-1,16);cx++)
+                for(int cz=Math.floorDiv(oz-RADIUS+1,16);cz<=Math.floorDiv(oz+RADIUS-1,16);cz++)
+                    for(int wx=Math.max(ox-RADIUS+1,cx*16);wx<=Math.min(ox+RADIUS-1,cx*16+15);wx++)
+                        for(int wz=Math.max(oz-RADIUS+1,cz*16);wz<=Math.min(oz+RADIUS-1,cz*16+15);wz++)terrainColumns.add(new int[]{wx-ox,wz-oz});
+            nextProgress=System.currentTimeMillis()+30000;
             buildTask=Bukkit.getScheduler().runTaskTimer(plugin,this::buildStep,1L,1L);
             plugin.getLogger().info("Construction du village dans l'Overworld à "+ox+", "+oz+". Zone réservée jusqu'à la fin.");
         }catch(Exception e){plugin.getLogger().severe("Village non installé : "+e.getMessage());}
@@ -123,10 +133,29 @@ final class LarrySmpSpawn implements Listener {
         double f=Math.max(0,Math.min(1,(t-50.0)/(RADIUS-49.0)));
         return base+(int)Math.round((exitHeights[index]-base)*f);
     }
+    // Paper may keep newly generated structure block entities in a pending state.
+    // Materialize them while their original block still exists, before changing any blocks.
+    private void prepareChunk(int wx,int wz){
+        int cx=Math.floorDiv(wx,16),cz=Math.floorDiv(wz,16);
+        if(preparedChunk!=null&&preparedChunk.getX()==cx&&preparedChunk.getZ()==cz&&preparedChunk.isLoaded())return;
+        preparedChunk=null;
+        Chunk chunk=world.getChunkAt(cx,cz);
+        chunk.getTileEntities();
+        preparedChunk=chunk;
+    }
+    private void replace(Block block,Material material){
+        if(block.getType()==material)return;
+        // Resolve archaeology/containers before replacing their material. The chunk
+        // warm-up also covers other tile types and deferred structure NBT.
+        Material old=block.getType();
+        if(old==SUSPICIOUS_SAND||old==SUSPICIOUS_GRAVEL||old==CHEST||old==TRAPPED_CHEST||old==BARREL||old==SPAWNER)block.getState();
+        block.setType(material,false);
+    }
     private void column(int x,int z){
         int edge=Math.max(Math.abs(x),Math.abs(z));
         if(edge>=RADIUS)return;
         int wx=ox+x,wz=oz+z;
+        prepareChunk(wx,wz);
         int top=world.getHighestBlockYAt(wx,wz),natural=ground(wx,wz);
         int desired=base+design.terrain(x,z)-77;
         // Broad, gradual shoulders on both sides of each road; no narrow trenches.
@@ -142,19 +171,25 @@ final class LarrySmpSpawn implements Listener {
         }
         desired=Math.max(world.getMinHeight()+5,Math.min(world.getMaxHeight()-2,desired));
         // Clear previous generated scenery above the new surface, including floating tree/soil remnants.
-        for(int y=top;y>desired;y--)world.getBlockAt(wx,y,wz).setType(AIR,false);
+        for(int y=top;y>desired;y--)replace(world.getBlockAt(wx,y,wz),AIR);
         int anchor=Math.min(natural-4,desired-4);
         while(anchor>world.getMinHeight()+5&&(!world.getBlockAt(wx,anchor,wz).getType().isSolid()||!world.getBlockAt(wx,anchor-1,wz).getType().isSolid()||!world.getBlockAt(wx,anchor-2,wz).getType().isSolid()))anchor--;
         // Continuous foundations, not dirt placed on leaves or unsupported blocks.
-        for(int y=anchor+1;y<desired;y++)world.getBlockAt(wx,y,wz).setType(y>=desired-3?DIRT:STONE,false);
+        for(int y=anchor+1;y<desired;y++){
+            Block block=world.getBlockAt(wx,y,wz);
+            // Keep existing solid underground terrain, including generated structures
+            // and archaeology, unless the surface actually needs reshaping.
+            if(y<desired-3&&block.getType().isSolid()&&!(block.getBlockData() instanceof org.bukkit.block.data.type.Leaves))continue;
+            replace(block,y>=desired-3?DIRT:STONE);
+        }
         Material surface=desired>base+39?SNOW_BLOCK:desired>base+14?design.rock(x,z,desired):GRASS_BLOCK;
-        world.getBlockAt(wx,desired,wz).setType(surface,false);
-        if(design.pond(x,z)&&!design.path(x,z))for(int y=desired+1;y<=base;y++)world.getBlockAt(wx,y,wz).setType(WATER,false);
+        replace(world.getBlockAt(wx,desired,wz),surface);
+        if(design.pond(x,z)&&!design.path(x,z))for(int y=desired+1;y<=base;y++)replace(world.getBlockAt(wx,y,wz),WATER);
         if(design.path(x,z)){
             Material m=cross==3?MOSSY_COBBLESTONE:design.hash(x,z,9)%5==0?COBBLESTONE:GRAVEL;
-            world.getBlockAt(wx,desired,wz).setType(m,false);
+            replace(world.getBlockAt(wx,desired,wz),m);
             // Keep a walkable passage under foliage at the edges.
-            for(int h=1;h<=3&&desired+h<world.getMaxHeight();h++)world.getBlockAt(wx,desired+h,wz).setType(AIR,false);
+            for(int h=1;h<=3&&desired+h<world.getMaxHeight();h++)replace(world.getBlockAt(wx,desired+h,wz),AIR);
         }
     }
     private void buildStep(){
@@ -166,9 +201,13 @@ final class LarrySmpSpawn implements Listener {
             }
             if(!sampled)sampleExits();
             long deadline=System.nanoTime()+4_000_000L;
-            int width=RADIUS*2+1,total=width*width;
+            int total=terrainColumns.size();
+            if(System.currentTimeMillis()>=nextProgress){
+                nextProgress=System.currentTimeMillis()+30000;
+                plugin.getLogger().info("Village : terrain "+column+"/"+total+", groupes de décor "+placementChunk+"/"+placements.size());
+            }
             while(column<total&&System.nanoTime()<deadline){
-                int x=column/width-RADIUS,z=column%width-RADIUS;column(x,z);column++;
+                int[] pos=terrainColumns.get(column);column(pos[0],pos[1]);column++;
             }
             if(column<total)return;
             // Plan uses chunk-local positions; recover offsets using the map keys.
@@ -176,8 +215,15 @@ final class LarrySmpSpawn implements Listener {
                 while(placementChunk<placements.size()&&System.nanoTime()<deadline){
                     var list=placements.get(placementChunk);
                     while(placementIndex<list.size()&&System.nanoTime()<deadline){
-                        var p=list.get(placementIndex++);
-                        world.getBlockAt(ox+p.x(),base+p.y()-77,oz+p.z()).setBlockData(p.data(),false);
+                        var p=list.get(placementIndex);
+                        prepareChunk(ox+p.x(),oz+p.z());
+                        Block block=world.getBlockAt(ox+p.x(),base+p.y()-77,oz+p.z());
+                        if(!block.getBlockData().equals(p.data())){
+                            Material old=block.getType();
+                            if(old==SUSPICIOUS_SAND||old==SUSPICIOUS_GRAVEL||old==CHEST||old==TRAPPED_CHEST||old==BARREL||old==SPAWNER)block.getState();
+                            block.setBlockData(p.data(),false);
+                        }
+                        placementIndex++;
                     }
                     if(placementIndex==list.size()){placementChunk++;placementIndex=0;}
                 }
@@ -191,12 +237,13 @@ final class LarrySmpSpawn implements Listener {
             for(int[] p:new int[][]{{0,45},{0,-45},{45,0},{-45,0}})sign(p[0]+(p[0]==0?4:0),78,p[1]+(p[1]==0?4:0),"SURVIE","Continue à pied","Zone libre","après le village");
             world.setSpawnLocation(ox,base+1,oz+10,180f);
             world.save();persist(true);ready=true;
-            buildTask.cancel();design=null;placements=null;
+            buildTask.cancel();design=null;placements=null;terrainColumns.clear();preparedChunk=null;
             plugin.getLogger().info("Village SMP terminé dans "+world.getName()+" : "+ox+", "+oz);
             for(Player p:Bukkit.getOnlinePlayers())if(newcomers.contains(p.getUniqueId()))firstArrival(p);
         }catch(Exception e){if(buildTask!=null)buildTask.cancel();plugin.getLogger().severe("Construction interrompue; zone conservée pour reprise : "+e.getMessage());}
     }
     private void sign(int x,int y,int z,String... lines){
+        prepareChunk(ox+x,oz+z);
         Block block=world.getBlockAt(ox+x,base+y-77,oz+z);
         if(!block.getType().isAir()&&block.getType()!=SPRUCE_SIGN)return;
         block.setType(SPRUCE_SIGN,false);
