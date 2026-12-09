@@ -299,10 +299,10 @@ final class LarpersAuth implements Listener {
         joinLocations.remove(player.getUniqueId());
         attempts.remove(player.getUniqueId());
         if (plugin.getConfig().getBoolean("lobby-return-compass.enabled", false)) {
-            Bukkit.getScheduler().runTask(plugin, () -> giveLobbyCompass(player));
+            Bukkit.getScheduler().runTask(plugin, () -> {if(player.isOnline()&&isAuthenticated(player)){giveLobbyCompass(player);if(plugin.getConfig().getBoolean("network.auth-only",false))player.sendMessage(ChatColor.GREEN+"Clic droit sur la boussole ou /smp pour rejoindre la file d’attente.");}});
         }
         if (plugin.getConfig().getBoolean("auth.connect-to-smp", false) && !plugin.getConfig().getBoolean("lobby-return-compass.enabled",false)) {
-            Bukkit.getScheduler().runTask(plugin,()->{if(player.isOnline()&&isAuthenticated(player)){if(queue!=null)queue.enqueue(player);else transferToSmp(player);}});
+            Bukkit.getScheduler().runTask(plugin,()->{if(player.isOnline()&&isAuthenticated(player)){requestSmp(player);}});
         }
     }
 
@@ -315,10 +315,10 @@ final class LarpersAuth implements Listener {
         ItemMeta meta = compass.getItemMeta();
         if (meta == null) return;
         meta.setDisplayName(ChatColor.GOLD + "Rejoindre le SMP");
-        meta.setLore(java.util.List.of(ChatColor.GRAY + "Clic droit pour rejoindre le SMP."));
+        meta.setLore(java.util.List.of(ChatColor.GRAY + "Clic droit pour rejoindre le SMP.", ChatColor.GRAY + "Alternative : /smp (même file d’attente)."));
         meta.getPersistentDataContainer().set(lobbyCompassKey, PersistentDataType.BYTE, (byte) 1);
         compass.setItemMeta(meta);
-        if(!player.getInventory().addItem(compass).isEmpty())player.sendMessage(ChatColor.YELLOW+"Libère une place puis reconnecte-toi pour recevoir la boussole.");
+        if(!player.getInventory().addItem(compass).isEmpty())player.sendMessage(ChatColor.YELLOW+"Inventaire plein : utilise /smp pour rejoindre la file.");
     }
 
     private boolean isLobbyCompass(ItemStack item) {
@@ -326,10 +326,16 @@ final class LarpersAuth implements Listener {
         return item.getItemMeta().getPersistentDataContainer().has(lobbyCompassKey, PersistentDataType.BYTE);
     }
 
+    void requestSmp(Player player){
+        if(!plugin.getConfig().getBoolean("network.auth-only",false)){player.sendMessage(ChatColor.YELLOW+"Tu es déjà sur le SMP.");return;}
+        if(!player.isOnline()||!isAuthenticated(player)){player.sendMessage(ChatColor.RED+"Connecte-toi d'abord avec /login ou /register.");return;}
+        if(queue==null){player.sendMessage(ChatColor.RED+"File d’attente indisponible. Réessaie plus tard.");return;}
+        queue.enqueue(player);
+    }
     private void transferToSmp(Player player){sendToServer(player,"smp");}
     private void returnToLobby(Player player) {
         String target = plugin.getConfig().getString("lobby-return-compass.server", "lobby");
-        if(queue!=null&&plugin.getConfig().getBoolean("network.auth-only",false)&&"smp".equalsIgnoreCase(target)){queue.enqueue(player);return;}
+        if(plugin.getConfig().getBoolean("network.auth-only",false)){requestSmp(player);return;}
         sendToServer(player,target);
     }
     private void sendToServer(Player player,String target){
@@ -492,7 +498,7 @@ final class LarpersAuth implements Listener {
     public void onBreak(BlockBreakEvent e) { if (!exempt(e.getPlayer())) e.setCancelled(true); }
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent e) { if (!exempt(e.getPlayer())) e.setCancelled(true); }
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent e) {
         Player player = e.getPlayer();
         if (!exempt(player)) {
@@ -500,7 +506,7 @@ final class LarpersAuth implements Listener {
             return;
         }
         if (!plugin.getConfig().getBoolean("lobby-return-compass.enabled", false)
-                || e.getHand() != EquipmentSlot.HAND
+                || (e.getHand() != EquipmentSlot.HAND && e.getHand() != EquipmentSlot.OFF_HAND)
                 || (e.getAction() != Action.RIGHT_CLICK_AIR && e.getAction() != Action.RIGHT_CLICK_BLOCK)
                 || !isLobbyCompass(e.getItem())) return;
         e.setCancelled(true);
