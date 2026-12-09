@@ -561,12 +561,17 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         String name = command.getName().toLowerCase(Locale.ROOT);
         if(sender instanceof Player p&&!name.equals("login")&&!name.equals("register")&&!authenticatedPlayer(p)){reply(sender,"Authentification ou récupération requise.");return true;}
-        if (getConfig().getBoolean("network.auth-only", false) && !name.equals("register") && !name.equals("login")) {
+        if (getConfig().getBoolean("network.auth-only", false) && !name.equals("register") && !name.equals("login") && !name.equals("smp")) {
             reply(sender, "Le lobby sert uniquement à l’authentification. Connecte-toi pour rejoindre le SMP.");
             return true;
         }
         try {
             switch (name) {
+                case "smp" -> {
+                    Player player=requirePlayer(sender);
+                    if(player!=null){if(args.length!=0)reply(sender,"Usage : /smp");else auth.requestSmp(player);}
+                    return true;
+                }
                 case "spawn" -> {
                     Player player=requirePlayer(sender);
                     if(player!=null){if(smpSpawn==null)reply(sender,"Village désactivé.");else smpSpawn.command(player);}
