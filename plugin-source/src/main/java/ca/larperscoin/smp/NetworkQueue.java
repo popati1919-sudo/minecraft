@@ -59,7 +59,9 @@ final class NetworkQueue implements Listener {
     }
     void enqueue(Player p){
         if(!lobby||!authenticated.test(p))return;
-        waiting.putIfAbsent(p.getUniqueId(),System.currentTimeMillis());
+        if(waiting.putIfAbsent(p.getUniqueId(),System.currentTimeMillis())!=null){
+            p.sendActionBar(net.kyori.adventure.text.Component.text("Tu es déjà dans la file SMP. Ta position est conservée."));return;
+        }
         p.sendMessage("§aFile Larry SMP : demande enregistrée. Tu rejoindras automatiquement le SMP dès qu'une place sera disponible.");
     }
     private void tickLobby()throws IOException{
