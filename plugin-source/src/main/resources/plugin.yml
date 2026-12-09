@@ -7,6 +7,9 @@ author: Larry SMP
 description: "Plugin Larry SMP: économie, clans, quêtes, hôtel des ventes, modération et anti-triche."
 softdepend: [floodgate, GrimAC, LuckPerms]
 commands:
+  smp:
+    description: Rejoindre la file d’attente du SMP depuis le lobby
+    usage: /smp
   spawn:
     description: Rejoindre le village Larry SMP
     usage: /spawn
