@@ -15,14 +15,19 @@ import static org.bukkit.Material.*;
 
 /** Village intégré à l'Overworld. Aucun monde supplémentaire ni bordure globale. */
 final class LarrySmpSpawn implements Listener {
-    private static final int RADIUS=104, REVISION=2;
+    private static final int RADIUS=104, REVISION=2, DRY_MARGIN=16;
+    private static final int SITE_RADIUS=RADIUS+DRY_MARGIN;
     private final LarpersCoin plugin;
     private final NamespacedKey visited;
     private final Map<UUID,UUID> pending=new HashMap<>();
     private final Set<UUID> newcomers=new HashSet<>();
     private World world;
     private int ox,oz,base;
-    private boolean reserved,ready;
+    private boolean reserved,ready,dryVerified,checkingSite;
+    private final Deque<int[]> candidates=new ArrayDeque<>();
+    private final Deque<int[]> scanChunks=new ArrayDeque<>();
+    private boolean legacyScan;
+    private int inspectedSites;
     private Generator design;
     private int column,placementChunk,placementIndex;
     private final List<int[]> terrainColumns=new ArrayList<>();
@@ -41,7 +46,7 @@ final class LarrySmpSpawn implements Listener {
     private Path state(){return plugin.getDataFolder().toPath().resolve("smp-village-overworld.properties");}
     private void persist(boolean complete)throws java.io.IOException{
         Properties p=new Properties();
-        p.setProperty("world",world.getUID().toString());p.setProperty("x",Integer.toString(ox));p.setProperty("z",Integer.toString(oz));p.setProperty("base",Integer.toString(base));p.setProperty("complete",Boolean.toString(complete));p.setProperty("revision",Integer.toString(REVISION));
+        p.setProperty("world",world.getUID().toString());p.setProperty("x",Integer.toString(ox));p.setProperty("z",Integer.toString(oz));p.setProperty("base",Integer.toString(base));p.setProperty("complete",Boolean.toString(complete));p.setProperty("revision",Integer.toString(REVISION));p.setProperty("dry-site-verified",Boolean.toString(dryVerified));
         Path tmp=Files.createTempFile(state().getParent(),"smp-village-",".tmp");
         try{
             try(var out=Files.newOutputStream(tmp)){p.store(out,"Larry SMP village");}
@@ -59,16 +64,25 @@ final class LarrySmpSpawn implements Listener {
                 if(!world.getUID().toString().equals(p.getProperty("world")))throw new IllegalStateException("Le monde a changé; ne pas reconstruire automatiquement.");
                 ox=Integer.parseInt(p.getProperty("x"));oz=Integer.parseInt(p.getProperty("z"));base=Integer.parseInt(p.getProperty("base"));
                 if(base<world.getMinHeight()+16||base+64>=world.getMaxHeight()||!insideBorder(ox,oz))throw new IllegalStateException("Zone enregistrée invalide.");
-                reserved=true;ready=Boolean.parseBoolean(p.getProperty("complete"))&&Integer.toString(REVISION).equals(p.getProperty("revision"));
+                reserved=true;dryVerified=Boolean.parseBoolean(p.getProperty("dry-site-verified"));
+                ready=Boolean.parseBoolean(p.getProperty("complete"))&&Integer.toString(REVISION).equals(p.getProperty("revision"));
                 if(ready){world.setSpawnLocation(ox,base+1,oz+10,180f);return;}
-                // Repair only the already reserved village, never relocate or edit outside it.
+                if(!dryVerified){
+                    // Do not resume an old unverified site until its terrain has been checked.
+                    legacyScan=true;
+                    startScan();
+                    return;
+                }
                 persist(false);
+                beginBuild();
             }else{
-                if(!findSite())throw new IllegalStateException("Aucune zone de chunks vierges trouvée; aucun terrain existant modifié.");
-                int top=ground(ox,oz);
-                base=Math.max(world.getMinHeight()+20,Math.min(world.getMaxHeight()-65,Math.max(77,top)));
-                persist(false);reserved=true;
+                prepareCandidates();
+                nextCandidate();
             }
+        }catch(Exception e){plugin.getLogger().severe("Village non installé : "+e.getMessage());}
+    }
+    private void beginBuild(){
+        try{
             design=new Generator();
             placements=new ArrayList<>(design.plan.values());
             column=0;placementChunk=0;placementIndex=0;
@@ -85,25 +99,114 @@ final class LarrySmpSpawn implements Listener {
     }
     private boolean insideBorder(int x,int z){
         if(Math.abs((long)x)>29999000L||Math.abs((long)z)>29999000L)return false;
-        for(int dx:new int[]{-RADIUS,RADIUS})for(int dz:new int[]{-RADIUS,RADIUS})
+        for(int dx:new int[]{-SITE_RADIUS,SITE_RADIUS})for(int dz:new int[]{-SITE_RADIUS,SITE_RADIUS})
             if(!world.getWorldBorder().isInside(new Location(world,x+dx,80,z+dz)))return false;
         return true;
     }
     private boolean virgin(int x,int z){
         if(!insideBorder(x,z))return false;
-        for(int cx=Math.floorDiv(x-RADIUS,16);cx<=Math.floorDiv(x+RADIUS,16);cx++)
-            for(int cz=Math.floorDiv(z-RADIUS,16);cz<=Math.floorDiv(z+RADIUS,16);cz++)
+        for(int cx=Math.floorDiv(x-SITE_RADIUS,16);cx<=Math.floorDiv(x+SITE_RADIUS,16);cx++)
+            for(int cz=Math.floorDiv(z-SITE_RADIUS,16);cz<=Math.floorDiv(z+SITE_RADIUS,16);cz++)
                 if(world.isChunkGenerated(cx,cz)||world.isChunkLoaded(cx,cz))return false;
         return true;
     }
-    private boolean findSite(){
+    private void prepareCandidates(){
         Location old=world.getSpawnLocation();
         int sx=Math.floorDiv(old.getBlockX(),16)*16,sz=Math.floorDiv(old.getBlockZ(),16)*16;
-        for(int d=512;d<=2048;d+=512)for(int dx:new int[]{-d,0,d})for(int dz:new int[]{-d,0,d}){
-            if(dx==0&&dz==0)continue;
-            if(virgin(sx+dx,sz+dz)){ox=sx+dx;oz=sz+dz;return true;}
+        // Search progressively farther inland rather than accepting water as a fallback.
+        for(int distance=512;distance<=8192;distance+=512)
+            for(int dx:new int[]{-distance,0,distance})for(int dz:new int[]{-distance,0,distance})
+                if(dx!=0||dz!=0)candidates.add(new int[]{sx+dx,sz+dz});
+    }
+    private boolean playerNearSite(){
+        return world.getPlayers().stream().anyMatch(p->Math.abs((long)p.getLocation().getBlockX()-ox)<=SITE_RADIUS&&Math.abs((long)p.getLocation().getBlockZ()-oz)<=SITE_RADIUS);
+    }
+    private void nextCandidate(){
+        checkingSite=false;
+        while(!candidates.isEmpty()){
+            int[] site=candidates.removeFirst();
+            if(!virgin(site[0],site[1]))continue;
+            ox=site[0];oz=site[1];
+            if(playerNearSite())continue;
+            inspectedSites++;
+            startScan();return;
         }
-        return false;
+        plugin.getLogger().severe("Village : aucun terrain sec et vierge trouvé. Construction annulée, aucun bloc modifié par la recherche.");
+    }
+    private void startScan(){
+        checkingSite=true;
+        scanChunks.clear();
+        List<int[]> order=new ArrayList<>();
+        for(int cx=Math.floorDiv(ox-SITE_RADIUS,16);cx<=Math.floorDiv(ox+SITE_RADIUS,16);cx++)
+            for(int cz=Math.floorDiv(oz-SITE_RADIUS,16);cz<=Math.floorDiv(oz+SITE_RADIUS,16);cz++)order.add(new int[]{cx,cz});
+        int centerX=Math.floorDiv(ox,16),centerZ=Math.floorDiv(oz,16);
+        order.sort(Comparator.comparingInt(p->Math.max(Math.abs(p[0]-centerX),Math.abs(p[1]-centerZ))));
+        scanChunks.addAll(order);
+        plugin.getLogger().info("Village : recherche de terrain sec à "+ox+", "+oz+" (site "+inspectedSites+").");
+        scanNextChunk();
+    }
+    private void rejectSite(String why){
+        checkingSite=false;scanChunks.clear();
+        plugin.getLogger().info("Village : terrain refusé à "+ox+", "+oz+" : "+why);
+        if(legacyScan){
+            plugin.getLogger().severe("Ancienne zone réservée non validée. Aucune reprise automatique; conserver le monde et le fichier de réservation.");
+            return;
+        }
+        Bukkit.getScheduler().runTaskLater(plugin,this::nextCandidate,1L);
+    }
+    private void scanNextChunk(){
+        if(!checkingSite)return;
+        if(playerNearSite()){rejectSite("joueur présent");return;}
+        if(scanChunks.isEmpty()){
+            try{
+                if(!legacyScan){
+                    int top=ground(ox,oz);
+                    base=Math.max(world.getMinHeight()+20,Math.min(world.getMaxHeight()-65,Math.max(77,top)));
+                }
+                dryVerified=true;
+                persist(false);
+                reserved=true;checkingSite=false;
+                plugin.getLogger().info("Village : terrain sec validé sur toute la zone et sa marge.");
+                beginBuild();
+            }catch(Exception e){checkingSite=false;plugin.getLogger().severe("Validation du terrain impossible : "+e.getMessage());}
+            return;
+        }
+        int[] pos=scanChunks.removeFirst();
+        // Asynchronous chunk generation avoids stalling the main server during site search.
+        world.getChunkAtAsync(pos[0],pos[1],true).whenComplete((chunk,error)->{
+            if(!plugin.isEnabled())return;
+            Bukkit.getScheduler().runTask(plugin,()->{
+                if(!checkingSite)return;
+                if(error!=null||chunk==null){rejectSite("chunk indisponible");return;}
+                try{
+                    if(playerNearSite()){rejectSite("joueur présent");return;}
+                    for(int x=Math.max(ox-SITE_RADIUS,pos[0]*16);x<=Math.min(ox+SITE_RADIUS,pos[0]*16+15);x++)
+                        for(int z=Math.max(oz-SITE_RADIUS,pos[1]*16);z<=Math.min(oz+SITE_RADIUS,pos[1]*16+15);z++)
+                            if(!dryColumn(x,z)){rejectSite("eau, glace, biome humide ou sol non vérifiable");return;}
+                    Bukkit.getScheduler().runTaskLater(plugin,this::scanNextChunk,1L);
+                }catch(Exception e){rejectSite("lecture du terrain impossible : "+e.getMessage());}
+            });
+        });
+    }
+    private boolean wetBiome(int x,int y,int z){
+        String name=world.getBiome(x,y,z).getKey().getKey();
+        return name.contains("ocean")||name.contains("river")||name.contains("swamp")||name.contains("beach")||name.contains("shore");
+    }
+    private boolean wetBlock(Block block){
+        Material m=block.getType();
+        return block.isLiquid()||m==ICE||m==PACKED_ICE||m==BLUE_ICE||m==FROSTED_ICE||m==LILY_PAD||m==KELP||m==KELP_PLANT||m==SEAGRASS||m==TALL_SEAGRASS
+            ||(block.getBlockData() instanceof org.bukkit.block.data.Waterlogged waterlogged&&waterlogged.isWaterlogged());
+    }
+    private boolean dryColumn(int x,int z){
+        int top=world.getHighestBlockYAt(x,z,HeightMap.MOTION_BLOCKING_NO_LEAVES);
+        int floor=world.getHighestBlockYAt(x,z,HeightMap.OCEAN_FLOOR);
+        if(top<=world.getMinHeight()+5||floor<=world.getMinHeight()+5)return false;
+        if(wetBiome(x,top,z)||wetBiome(x,floor,z))return false;
+        // Inspect the whole surface interval (not just the biome or centre of the village).
+        // This catches small lakes in plains biomes, frozen rivers and flooded vegetation.
+        for(int y=Math.min(top,floor);y<=Math.min(world.getMaxHeight()-1,Math.max(top,floor)+1);y++)
+            if(wetBlock(world.getBlockAt(x,y,z)))return false;
+        return true;
     }
     private void put(int x,int y,int z,Material m){world.getBlockAt(ox+x,base+y-77,oz+z).setType(m,false);}
     private static final Set<Material> GROUND=EnumSet.of(GRASS_BLOCK,DIRT,COARSE_DIRT,ROOTED_DIRT,PODZOL,MYCELIUM,MOSS_BLOCK,STONE,ANDESITE,DIORITE,GRANITE,TUFF,DEEPSLATE,COBBLESTONE,SAND,RED_SAND,GRAVEL,CLAY,MUD,SNOW_BLOCK,SANDSTONE,RED_SANDSTONE,TERRACOTTA);
@@ -249,7 +352,7 @@ final class LarrySmpSpawn implements Listener {
         block.setType(SPRUCE_SIGN,false);
         if(block.getState() instanceof Sign sign){for(int i=0;i<Math.min(4,lines.length);i++)sign.setLine(i,lines[i]);sign.update(true,false);}
     }
-    boolean isVillage(Location l){return reserved&&world!=null&&l.getWorld()==world&&Math.abs((long)l.getBlockX()-ox)<=RADIUS&&Math.abs((long)l.getBlockZ()-oz)<=RADIUS;}
+    boolean isVillage(Location l){return (reserved||checkingSite)&&world!=null&&l.getWorld()==world&&Math.abs((long)l.getBlockX()-ox)<=(checkingSite?SITE_RADIUS:RADIUS)&&Math.abs((long)l.getBlockZ()-oz)<=(checkingSite?SITE_RADIUS:RADIUS);}
     void firstArrival(Player p){
         if(!ready||!newcomers.remove(p.getUniqueId())||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
         if(plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&p.teleport(world.getSpawnLocation())){
