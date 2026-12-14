@@ -29,6 +29,12 @@ final class MarketPolicy {
         return Math.max(current, Math.round(next * 10000) / 10000.0);
     }
     static boolean safeSale(double cap){return cap>=MIN_PRICE;}
-    static double net(double grossAfterTax,int count){return Math.max(MIN_PRICE*count,grossAfterTax);}
+    // The minimum applies to the listed gross price, not the amount after tax.
+    static double net(double grossAfterTax,int count){return Math.max(0,Math.round(grossAfterTax*10000)/10000.0);}
+    static double unpricedSales(double sold,double alreadyPriced){return Math.max(0,sold-Math.max(0,alreadyPriced));}
+    static double periodicPrice(double current,double sold,double alreadyPriced){
+        double pending=unpricedSales(sold,alreadyPriced);
+        return Math.min(current,Math.max(MIN_PRICE,Math.round(current*(1-Math.min(.60,pending/THRESHOLD*.12))*10000)/10000.0));
+    }
     static boolean canAdmit(int occupied,boolean priority){return priority||occupied<100;}
 }
