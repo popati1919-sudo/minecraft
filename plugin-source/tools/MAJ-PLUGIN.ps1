@@ -52,7 +52,7 @@ $bytes=0L
 foreach ($file in $files) { $bytes+=$file.Length }
 $driveRoot=[IO.Path]::GetPathRoot($oldRoot)
 if ($driveRoot -match '^[A-Za-z]:\\$') {
-    $drive=New-Object IO.DriveInfo($driveRoot)
+    $drive=[IO.DriveInfo]::new($driveRoot)
     if ($drive.AvailableFreeSpace -lt ($bytes+64MB)) { throw "Espace libre insuffisant pour sauvegarder tout le reseau ($bytes octets requis, plus marge)." }
 }
 $backup=Join-Path $backupRoot ("Reseau-"+(Get-Date -Format 'yyyyMMdd-HHmmss')+"-"+[guid]::NewGuid().ToString('N'))
@@ -97,7 +97,7 @@ try {
     }
     foreach ($server in $targets) {
         $jar="$oldRoot/$server/plugins/LarpersCoin.jar"
-        [IO.File]::Replace("$jar.new",$jar,$null)
+        [IO.File]::Replace("$jar.new",$jar,(Join-Path $backup "ancien-$server.jar"))
         $changed+= $server
     }
     $replaced=@($targets|ForEach-Object { [IO.Path]::GetFullPath((Join-Path $oldRoot "$_/plugins/LarpersCoin.jar")) })
@@ -109,7 +109,7 @@ try {
     foreach ($server in $changed) {
         $jar="$oldRoot/$server/plugins/LarpersCoin.jar"
         Copy-Item -LiteralPath "$backup/Reseau/$server/plugins/LarpersCoin.jar" -Destination "$jar.rollback" -Force
-        [IO.File]::Replace("$jar.rollback",$jar,$null)
+        [IO.File]::Replace("$jar.rollback",$jar,(Join-Path $backup "echec-$server.jar"))
     }
     throw
 } finally {
