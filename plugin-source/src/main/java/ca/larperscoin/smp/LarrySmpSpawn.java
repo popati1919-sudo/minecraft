@@ -20,7 +20,7 @@ final class LarrySmpSpawn implements Listener {
     private static final int MAX_SITE_Y=96, MAX_SITE_RELIEF=20, MAX_CENTER_OFFSET=12;
     private int lowestGround,highestGround,centerGround;
     private final LarpersCoin plugin;
-    private final NamespacedKey visited;
+    private final NamespacedKey visited, arrivalPending;
     private final Map<UUID,UUID> pending=new HashMap<>();
     private final Set<UUID> newcomers=new HashSet<>();
     private World world;
@@ -42,7 +42,9 @@ final class LarrySmpSpawn implements Listener {
     LarrySmpSpawn(LarpersCoin plugin){
         this.plugin=plugin;
         visited=new NamespacedKey(plugin,"smp_spawn_visited");
+        arrivalPending=new NamespacedKey(plugin,"smp_spawn_arrival_pending");
         Bukkit.getPluginManager().registerEvents(this,plugin);
+        Bukkit.getScheduler().runTaskTimer(plugin,()->{if(ready)for(Player p:Bukkit.getOnlinePlayers())if(p.getPersistentDataContainer().has(arrivalPending))firstArrival(p);},100L,100L);
     }
     private Path state(){return plugin.getDataFolder().toPath().resolve("smp-village-overworld.properties");}
     private Path worldState(){return world.getWorldFolder().toPath().resolve("larry-smp-village.properties");}
@@ -93,7 +95,8 @@ final class LarrySmpSpawn implements Listener {
                 }
                 // Existing or interrupted terrain is never rebuilt automatically, even
                 // when an older configuration still enables resume/rebuild options.
-                plugin.getLogger().warning("Village existant inachevé conservé sans modification. Aucune reconstruction automatique.");
+                ready=true; // Usable via the current world spawn, not marked as a completed build.
+                plugin.getLogger().warning("Village inachevé conservé sans modification. /spawn utilise le point du monde; un administrateur peut le déplacer avec /setworldspawn.");
                 return;
             }else{
                 if(!plugin.allowNewVillage()){
@@ -372,7 +375,7 @@ final class LarrySmpSpawn implements Listener {
             buildTask.cancel();design=null;placements=null;terrainColumns.clear();preparedChunk=null;
             plugin.getLogger().info("Village SMP terminé dans "+world.getName()+" : "+ox+", "+oz);
             for(Player p:Bukkit.getOnlinePlayers())if(newcomers.contains(p.getUniqueId()))firstArrival(p);
-        }catch(Exception e){if(buildTask!=null)buildTask.cancel();plugin.getLogger().severe("Construction interrompue; zone conservée pour reprise : "+e.getMessage());}
+        }catch(Exception e){if(buildTask!=null)buildTask.cancel();ready=reserved;plugin.getLogger().severe("Construction interrompue; zone conservée sans reconstruction : "+e.getMessage());}
     }
     private void sign(int x,int y,int z,String... lines){
         prepareChunk(ox+x,oz+z);
@@ -381,18 +384,29 @@ final class LarrySmpSpawn implements Listener {
         block.setType(SPRUCE_SIGN,false);
         if(block.getState() instanceof Sign sign){for(int i=0;i<Math.min(4,lines.length);i++)sign.setLine(i,lines[i]);sign.update(true,false);}
     }
-    private Location villageLocation(){return new Location(world,ox+0.5,base+1,oz+10.5,180f,0f);}
+    private Location villageLocation(){return world.getSpawnLocation().clone().add(0.5,0,0.5);}
+    private boolean safeDestination(Location loc){
+        if(loc.getWorld()!=world||!world.getWorldBorder().isInside(loc)||loc.getBlockY()<=world.getMinHeight()||loc.getBlockY()+1>=world.getMaxHeight())return false;
+        Block feet=loc.getBlock(),head=feet.getRelative(org.bukkit.block.BlockFace.UP),floor=feet.getRelative(org.bukkit.block.BlockFace.DOWN);
+        return feet.isPassable()&&!feet.isLiquid()&&head.isPassable()&&!head.isLiquid()&&floor.getType().isSolid()&&
+            !Set.of(MAGMA_BLOCK,CACTUS,CAMPFIRE,SOUL_CAMPFIRE).contains(floor.getType())&&
+            !Set.of(FIRE,SOUL_FIRE,SWEET_BERRY_BUSH,POWDER_SNOW).contains(feet.getType());
+    }
     boolean isVillage(Location l){return (reserved||checkingSite)&&world!=null&&l.getWorld()==world&&Math.abs((long)l.getBlockX()-ox)<=(checkingSite?SITE_RADIUS:RADIUS)&&Math.abs((long)l.getBlockZ()-oz)<=(checkingSite?SITE_RADIUS:RADIUS);}
     void firstArrival(Player p){
-        if(!ready||!newcomers.remove(p.getUniqueId())||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
-        if(plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&p.teleport(villageLocation())){
+        if(!ready||!p.getPersistentDataContainer().has(arrivalPending)||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
+        Location destination=villageLocation();
+        if(plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&safeDestination(destination)&&p.teleport(destination)){
             p.getPersistentDataContainer().set(visited,PersistentDataType.BYTE,(byte)1);
+            p.getPersistentDataContainer().remove(arrivalPending);newcomers.remove(p.getUniqueId());
+            p.saveData();
             p.sendMessage(ChatColor.GOLD+"Bienvenue au village Larry SMP ! "+ChatColor.GRAY+"Suis les chemins pour partir en survie.");
         }
     }
     boolean command(Player p){
         if(!ready){p.sendMessage("Le village est en construction ou indisponible.");return true;}
         if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL){p.sendMessage("Téléportation réservée au mode survie authentifié.");return true;}
+        if(!safeDestination(villageLocation())){p.sendMessage("Point de spawn dangereux ou obstrué. Demande à un administrateur de le déplacer avec /setworldspawn.");return true;}
         UUID token=UUID.randomUUID();
         if(pending.putIfAbsent(p.getUniqueId(),token)!=null){p.sendMessage("Téléportation déjà en cours.");return true;}
         Location start=p.getLocation().clone();
@@ -400,11 +414,19 @@ final class LarrySmpSpawn implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin,()->{
             if(!pending.remove(p.getUniqueId(),token))return;
             if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL||p.getWorld()!=start.getWorld()||p.getLocation().distanceSquared(start)>0.25){if(p.isOnline())p.sendMessage("Téléportation annulée.");return;}
-            p.teleport(villageLocation());
+            Location destination=villageLocation();
+            if(!safeDestination(destination)||!p.teleport(destination))p.sendMessage("Téléportation impossible : point de spawn indisponible ou dangereux.");
         },100L);
         return true;
     }
-    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){if(!e.getPlayer().hasPlayedBefore())newcomers.add(e.getPlayer().getUniqueId());}
+    @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){
+        Player p=e.getPlayer();
+        if(!p.hasPlayedBefore()&&!p.getPersistentDataContainer().has(visited)&&plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)){
+            p.getPersistentDataContainer().set(arrivalPending,PersistentDataType.BYTE,(byte)1);
+            p.saveData();
+        }
+        if(p.getPersistentDataContainer().has(arrivalPending))newcomers.add(p.getUniqueId());
+    }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void damage(org.bukkit.event.entity.EntityDamageEvent e){if(e.getEntity() instanceof Player p){if(isVillage(p.getLocation()))e.setCancelled(true);else if(pending.remove(p.getUniqueId())!=null)p.sendMessage("Téléportation annulée : dégâts reçus.");}}
     @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e){
         if(e.getTo()==null)return;
