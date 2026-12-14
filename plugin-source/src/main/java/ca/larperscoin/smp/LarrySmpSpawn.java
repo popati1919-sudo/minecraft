@@ -17,6 +17,8 @@ import static org.bukkit.Material.*;
 final class LarrySmpSpawn implements Listener {
     private static final int RADIUS=104, REVISION=2, DRY_MARGIN=16;
     private static final int SITE_RADIUS=RADIUS+DRY_MARGIN;
+    private static final int MAX_SITE_Y=96, MAX_SITE_RELIEF=20, MAX_CENTER_OFFSET=12;
+    private int lowestGround,highestGround,centerGround;
     private final LarpersCoin plugin;
     private final NamespacedKey visited;
     private final Map<UUID,UUID> pending=new HashMap<>();
@@ -152,10 +154,11 @@ final class LarrySmpSpawn implements Listener {
             inspectedSites++;
             startScan();return;
         }
-        plugin.getLogger().severe("Village : aucun terrain sec et vierge trouvé. Construction annulée, aucun bloc modifié par la recherche.");
+        plugin.getLogger().severe("Village : aucun terrain sec, bas, peu pentu et vierge trouvé. Construction annulée, aucun bloc modifié par la recherche.");
     }
     private void startScan(){
         checkingSite=true;
+        lowestGround=Integer.MAX_VALUE;highestGround=Integer.MIN_VALUE;centerGround=Integer.MIN_VALUE;
         scanChunks.clear();
         List<int[]> order=new ArrayList<>();
         for(int cx=Math.floorDiv(ox-SITE_RADIUS,16);cx<=Math.floorDiv(ox+SITE_RADIUS,16);cx++)
@@ -176,12 +179,13 @@ final class LarrySmpSpawn implements Listener {
         if(playerNearSite()){rejectSite("joueur présent");return;}
         if(scanChunks.isEmpty()){
             try{
-                int top=ground(ox,oz);
-                base=Math.max(world.getMinHeight()+20,Math.min(world.getMaxHeight()-65,Math.max(77,top)));
+                if(centerGround==Integer.MIN_VALUE||centerGround-lowestGround>MAX_CENTER_OFFSET||highestGround-centerGround>MAX_CENTER_OFFSET){rejectSite("centre trop éloigné de la hauteur naturelle de la zone");return;}
+                // Use the actual ground elevation, never raise the entire village to Y=77.
+                base=centerGround;
                 dryVerified=true;
                 persist(false);
                 reserved=true;checkingSite=false;
-                plugin.getLogger().info("Village : terrain sec validé sur toute la zone et sa marge.");
+                plugin.getLogger().info("Village : terrain sec et peu pentu validé sur toute la zone et sa marge.");
                 beginBuild();
             }catch(Exception e){checkingSite=false;plugin.getLogger().severe("Validation du terrain impossible : "+e.getMessage());}
             return;
@@ -197,7 +201,7 @@ final class LarrySmpSpawn implements Listener {
                     if(playerNearSite()){rejectSite("joueur présent");return;}
                     for(int x=Math.max(ox-SITE_RADIUS,pos[0]*16);x<=Math.min(ox+SITE_RADIUS,pos[0]*16+15);x++)
                         for(int z=Math.max(oz-SITE_RADIUS,pos[1]*16);z<=Math.min(oz+SITE_RADIUS,pos[1]*16+15);z++)
-                            if(!dryColumn(x,z)){rejectSite("eau, glace, biome humide ou sol non vérifiable");return;}
+                            if(!suitableColumn(x,z)){rejectSite("eau, glace, montagne, altitude ou dénivelé excessif, ou sol non vérifiable");return;}
                     Bukkit.getScheduler().runTaskLater(plugin,this::scanNextChunk,1L);
                 }catch(Exception e){rejectSite("lecture du terrain impossible : "+e.getMessage());}
             });
@@ -212,16 +216,26 @@ final class LarrySmpSpawn implements Listener {
         return block.isLiquid()||m==ICE||m==PACKED_ICE||m==BLUE_ICE||m==FROSTED_ICE||m==LILY_PAD||m==KELP||m==KELP_PLANT||m==SEAGRASS||m==TALL_SEAGRASS
             ||(block.getBlockData() instanceof org.bukkit.block.data.Waterlogged waterlogged&&waterlogged.isWaterlogged());
     }
-    private boolean dryColumn(int x,int z){
+    private boolean mountainBiome(int x,int y,int z){
+        String name=world.getBiome(x,y,z).getKey().getKey();
+        return name.contains("mountain")||name.contains("peak")||name.contains("slope")||name.contains("windswept")||name.equals("grove")||name.equals("meadow")||name.contains("plateau");
+    }
+    private boolean suitableColumn(int x,int z){
         int top=world.getHighestBlockYAt(x,z,HeightMap.MOTION_BLOCKING_NO_LEAVES);
         int floor=world.getHighestBlockYAt(x,z,HeightMap.OCEAN_FLOOR);
         if(top<=world.getMinHeight()+5||floor<=world.getMinHeight()+5)return false;
-        if(wetBiome(x,top,z)||wetBiome(x,floor,z))return false;
+        if(wetBiome(x,top,z)||wetBiome(x,floor,z)||mountainBiome(x,top,z)||mountainBiome(x,floor,z))return false;
         // Inspect the whole surface interval (not just the biome or centre of the village).
         // This catches small lakes in plains biomes, frozen rivers and flooded vegetation.
         for(int y=Math.min(top,floor);y<=Math.min(world.getMaxHeight()-1,Math.max(top,floor)+1);y++)
             if(wetBlock(world.getBlockAt(x,y,z)))return false;
-        return true;
+        int natural=ground(x,z);
+        if(natural<Math.max(world.getSeaLevel()+1,world.getMinHeight()+20)||natural>Math.min(MAX_SITE_Y,world.getMaxHeight()-65))return false;
+        if(!GROUND.contains(world.getBlockAt(x,natural,z).getType())||!GROUND.contains(world.getBlockAt(x,natural-3,z).getType()))return false;
+        if(wetBiome(x,natural,z)||mountainBiome(x,natural,z))return false;
+        lowestGround=Math.min(lowestGround,natural);highestGround=Math.max(highestGround,natural);
+        if(x==ox&&z==oz)centerGround=natural;
+        return highestGround-lowestGround<=MAX_SITE_RELIEF;
     }
     private void put(int x,int y,int z,Material m){world.getBlockAt(ox+x,base+y-77,oz+z).setType(m,false);}
     private static final Set<Material> GROUND=EnumSet.of(GRASS_BLOCK,DIRT,COARSE_DIRT,ROOTED_DIRT,PODZOL,MYCELIUM,MOSS_BLOCK,STONE,ANDESITE,DIORITE,GRANITE,TUFF,DEEPSLATE,COBBLESTONE,SAND,RED_SAND,GRAVEL,CLAY,MUD,SNOW_BLOCK,SANDSTONE,RED_SANDSTONE,TERRACOTTA);
