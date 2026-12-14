@@ -78,6 +78,19 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private File dataFile;
     private boolean newVillageAllowed;
     boolean allowNewVillage(){return newVillageAllowed;}
+    static boolean lobbyTabAllowed(String name){return Set.of("register","login","smp","helps","ram","mute","unmute","banip","listban","ac","modo","tp").contains(name);}
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST)
+    public void filterLobbyCommands(org.bukkit.event.player.PlayerCommandSendEvent event){
+        if(!getConfig().getBoolean("network.auth-only",false))return;
+        Set<String> hidden=new java.util.HashSet<>();
+        for(String name:getDescription().getCommands().keySet()){
+            if(lobbyTabAllowed(name))continue;
+            var cmd=getCommand(name);if(cmd==null)continue;
+            hidden.add(name);hidden.addAll(cmd.getAliases());
+        }
+        String namespace=getName().toLowerCase(Locale.ROOT)+":";
+        event.getCommands().removeIf(name->hidden.contains(name)||name.startsWith(namespace)&&hidden.contains(name.substring(namespace.length())));
+    }
     private final Map<UUID,String> cachedTags=new java.util.HashMap<>();
     private final Map<UUID,String> cachedHeaders=new java.util.HashMap<>();
     private long displayMtime=Long.MIN_VALUE,displaySize=-1;
@@ -147,7 +160,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
             if(smpSpawn!=null)smpSpawn.initialize();
             if(voidLobby!=null)voidLobby.initialize();
         }, 1L);
-        getLogger().info("Larry SMP 1.0.8 actif. Aucun claim ni protection de parcelle n'est enregistré.");
+        getLogger().info("Larry SMP "+getDescription().getVersion()+" actif. Aucun claim ni protection de parcelle n'est enregistré.");
     }
 
     void routeNewPlayerToSpawn(Player player){if(smpSpawn!=null)smpSpawn.firstArrival(player);}
