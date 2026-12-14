@@ -43,7 +43,8 @@ function Write-Config([string]$path,[string]$body){
     $tmp=$path+'.larry-new'
     try{
         [IO.File]::WriteAllText($tmp,$body,$utf8)
-        [IO.File]::Replace($tmp,$path,$null)
+        $previous=Join-Path $backup ('replace-'+[IO.Path]::GetFileName([IO.Path]::GetDirectoryName($path))+'-config.yml')
+        [IO.File]::Replace($tmp,$path,$previous)
     }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}
 }
 try{
