@@ -26,6 +26,10 @@ final class RamCommand implements CommandExecutor, Listener {
     RamCommand(JavaPlugin plugin) {
         this.plugin=plugin;
         plugin.getCommand("ram").setExecutor(this);
+        plugin.getCommand("ram").setTabCompleter((sender,cmd,alias,args)->{
+            if(args.length!=1||!sender.hasPermission("larpers.admin")||sender instanceof Player p&&plugin instanceof LarpersCoin core&&!core.authenticatedPlayer(p))return List.of();
+            return PRESETS.stream().filter(v->v<=limit()).map(String::valueOf).filter(v->v.startsWith(args[0])).toList();
+        });
         Bukkit.getPluginManager().registerEvents(this,plugin);
     }
 
