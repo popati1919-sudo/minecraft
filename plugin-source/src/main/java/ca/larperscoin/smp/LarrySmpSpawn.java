@@ -21,7 +21,6 @@ final class LarrySmpSpawn implements Listener {
     private int lowestGround,highestGround,centerGround;
     private final LarpersCoin plugin;
     private final NamespacedKey visited, arrivalPending;
-    private final Map<UUID,UUID> pending=new HashMap<>();
     private final Set<UUID> newcomers=new HashSet<>();
     private World world;
     private int ox,oz,base;
@@ -394,7 +393,7 @@ final class LarrySmpSpawn implements Listener {
     }
     boolean isVillage(Location l){return (reserved||checkingSite)&&world!=null&&l.getWorld()==world&&Math.abs((long)l.getBlockX()-ox)<=(checkingSite?SITE_RADIUS:RADIUS)&&Math.abs((long)l.getBlockZ()-oz)<=(checkingSite?SITE_RADIUS:RADIUS);}
     void firstArrival(Player p){
-        if(!ready||!p.getPersistentDataContainer().has(arrivalPending)||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
+        if(!ready||plugin.travel().inCombat(p)||!p.getPersistentDataContainer().has(arrivalPending)||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
         Location destination=villageLocation();
         if(plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&safeDestination(destination)&&p.teleport(destination)){
             p.getPersistentDataContainer().set(visited,PersistentDataType.BYTE,(byte)1);
@@ -404,20 +403,10 @@ final class LarrySmpSpawn implements Listener {
         }
     }
     boolean command(Player p){
+        if(plugin.travel().blocked(p))return true;
         if(!ready){p.sendMessage("Le village est en construction ou indisponible.");return true;}
-        if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL){p.sendMessage("Téléportation réservée au mode survie authentifié.");return true;}
-        if(!safeDestination(villageLocation())){p.sendMessage("Point de spawn dangereux ou obstrué. Demande à un administrateur de le déplacer avec /setworldspawn.");return true;}
-        UUID token=UUID.randomUUID();
-        if(pending.putIfAbsent(p.getUniqueId(),token)!=null){p.sendMessage("Téléportation déjà en cours.");return true;}
-        Location start=p.getLocation().clone();
-        p.sendMessage("Téléportation dans 5 secondes. Ne bouge pas.");
-        Bukkit.getScheduler().runTaskLater(plugin,()->{
-            if(!pending.remove(p.getUniqueId(),token))return;
-            if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL||p.getWorld()!=start.getWorld()||p.getLocation().distanceSquared(start)>0.25){if(p.isOnline())p.sendMessage("Téléportation annulée.");return;}
-            Location destination=villageLocation();
-            if(!safeDestination(destination)||!p.teleport(destination))p.sendMessage("Téléportation impossible : point de spawn indisponible ou dangereux.");
-        },100L);
-        return true;
+        return plugin.travel().start(p,this::villageLocation,this::safeDestination,
+            "Point de spawn dangereux ou obstrué. Demande à un administrateur de le déplacer avec /setworldspawn.");
     }
     @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){
         Player p=e.getPlayer();
@@ -427,13 +416,12 @@ final class LarrySmpSpawn implements Listener {
         }
         if(p.getPersistentDataContainer().has(arrivalPending))newcomers.add(p.getUniqueId());
     }
-    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void damage(org.bukkit.event.entity.EntityDamageEvent e){if(e.getEntity() instanceof Player p){if(isVillage(p.getLocation()))e.setCancelled(true);else if(pending.remove(p.getUniqueId())!=null)p.sendMessage("Téléportation annulée : dégâts reçus.");}}
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void damage(org.bukkit.event.entity.EntityDamageEvent e){if(e.getEntity() instanceof Player p&&isVillage(p.getLocation()))e.setCancelled(true);}
     @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e){
         if(e.getTo()==null)return;
         if(!ready&&isVillage(e.getTo())&&!isVillage(e.getFrom())){e.setCancelled(true);return;}
-        if(pending.containsKey(e.getPlayer().getUniqueId())&&(e.getFrom().getBlockX()!=e.getTo().getBlockX()||e.getFrom().getBlockY()!=e.getTo().getBlockY()||e.getFrom().getBlockZ()!=e.getTo().getBlockZ())){pending.remove(e.getPlayer().getUniqueId());e.getPlayer().sendMessage("Téléportation annulée : déplacement.");}
     }
-    @EventHandler public void quit(PlayerQuitEvent e){pending.remove(e.getPlayer().getUniqueId());newcomers.remove(e.getPlayer().getUniqueId());}
+    @EventHandler public void quit(PlayerQuitEvent e){newcomers.remove(e.getPlayer().getUniqueId());}
     @EventHandler(ignoreCancelled=true) public void waterFlow(org.bukkit.event.block.BlockFromToEvent e){if(isVillage(e.getBlock().getLocation())&&e.getBlock().getType()==WATER)e.setCancelled(true);}
     @EventHandler(ignoreCancelled=true) public void interact(PlayerInteractEvent e){if(isVillage(e.getPlayer().getLocation())&&!plugin.isLpcAdmin(e.getPlayer())&&e.getClickedBlock()!=null&&isVillage(e.getClickedBlock().getLocation()))e.setCancelled(true);}
     @EventHandler(ignoreCancelled=true) public void mob(org.bukkit.event.entity.CreatureSpawnEvent e){if(isVillage(e.getLocation())&&e.getEntity() instanceof org.bukkit.entity.Monster)e.setCancelled(true);}

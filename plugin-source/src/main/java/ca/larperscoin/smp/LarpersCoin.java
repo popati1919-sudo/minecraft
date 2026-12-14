@@ -74,6 +74,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private LarpersWebDashboard webDashboard;
     private LarpersAuth auth;
     private LarrySmpSpawn smpSpawn;
+    private LarryTravel travel;
+    LarryTravel travel(){return travel;}
     private LarryLobby voidLobby;
     private File dataFile;
     private boolean newVillageAllowed;
@@ -131,6 +133,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         getConfig().addDefault("economy.sale-tax-percent",5.0);
         new LarryModeration(this);
         new RamCommand(this);
+        travel=new LarryTravel(this);
         if(!getConfig().getBoolean("network.auth-only",false)&&getConfig().getBoolean("smp-spawn.enabled",true))smpSpawn=new LarrySmpSpawn(this);
         if(getConfig().getBoolean("network.auth-only",false))voidLobby=new LarryLobby(this);
         auth = new LarpersAuth(this);
@@ -597,7 +600,17 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                 }
                 case "spawn" -> {
                     Player player=requirePlayer(sender);
-                    if(player!=null){if(smpSpawn==null)reply(sender,"Village désactivé.");else smpSpawn.command(player);}
+                    if(player!=null){
+                        if(args.length!=0)reply(sender,"Usage : /spawn");
+                        else if(travel.blocked(player))return true;
+                        else if(smpSpawn==null)reply(sender,"Village désactivé.");
+                        else smpSpawn.command(player);
+                    }
+                    return true;
+                }
+                case "bed" -> {
+                    Player player=requirePlayer(sender);
+                    if(player!=null){if(args.length!=0)reply(sender,"Usage : /bed");else travel.bed(player);}
                     return true;
                 }
                 case "register", "login" -> {

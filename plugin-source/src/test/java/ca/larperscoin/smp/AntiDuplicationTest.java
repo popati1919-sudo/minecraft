@@ -68,6 +68,11 @@ public final class AntiDuplicationTest {
         check(pairBudget.acquire(5,250_000_000L,players[1]),"cooldown expires");
     }
     private static void marketAndQueueTests(){
+        long combat=CombatPolicy.until(1000);
+        check(CombatPolicy.secondsLeft(1000,combat)==20,"combat starts at twenty seconds");
+        check(CombatPolicy.secondsLeft(20999,combat)==1,"combat stays locked until exact expiration");
+        check(CombatPolicy.secondsLeft(21000,combat)==0,"combat expires after twenty seconds");
+        check(CombatPolicy.secondsLeft(15000,CombatPolicy.until(15000))==20,"new hit refreshes timer");
         check(MarketPolicy.steps(0,511)==0,"no rapid repricing below threshold");
         check(MarketPolicy.steps(511,512)==1,"threshold immediately reached");
         check(MarketPolicy.steps(512,1536)==2,"additional blocks of 512 trigger");

@@ -1,0 +1,9 @@
+package ca.larperscoin.smp;
+
+/** Real-time PvP lock, independent of server tick rate. */
+final class CombatPolicy {
+    static final long LOCK_MILLIS=20_000L;
+    private CombatPolicy(){}
+    static long until(long now){return now+LOCK_MILLIS;}
+    static long secondsLeft(long now,long until){return Math.max(0,(Math.max(0,until-now)+999)/1000);}
+}

@@ -13,6 +13,9 @@ commands:
   spawn:
     description: Rejoindre le village Larry SMP
     usage: /spawn
+  bed:
+    description: Retourner à son lit ou point de réapparition
+    usage: /bed
   helps:
     description: Ouvre le guide des commandes joueur de Larry SMP
     usage: /helps
