@@ -76,6 +76,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private LarrySmpSpawn smpSpawn;
     private LarryLobby voidLobby;
     private File dataFile;
+    private boolean newVillageAllowed;
+    boolean allowNewVillage(){return newVillageAllowed;}
     private final Map<UUID,String> cachedTags=new java.util.HashMap<>();
     private final Map<UUID,String> cachedHeaders=new java.util.HashMap<>();
     private long displayMtime=Long.MIN_VALUE,displaySize=-1;
@@ -93,6 +95,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         try {
             File featuresFile=new File(getDataFolder(),"features.yml");
             Path initialized=getDataFolder().toPath().resolve("data-initialized");
+            newVillageAllowed=!Files.exists(initialized)&&!dataFile.exists()&&!featuresFile.exists();
+            LarryPersistence.snapshot(this);
             if (Files.exists(initialized) || dataFile.exists() != featuresFile.exists()) {
                 if (!dataFile.isFile() || !featuresFile.isFile()) throw new IOException("data.yml ou features.yml manquant");
             }
@@ -242,7 +246,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         if (features != null) features.shutdown();
         if (antiCheat != null) antiCheat.shutdown();
         if (webDashboard != null) webDashboard.shutdown();
-        saveData();
+        if(data!=null&&!saveData())getLogger().severe("Sauvegarde finale impossible : vérifier le disque avant mise à jour.");
     }
 
     boolean saveData() {
