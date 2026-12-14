@@ -44,29 +44,57 @@ final class LarrySmpSpawn implements Listener {
         Bukkit.getPluginManager().registerEvents(this,plugin);
     }
     private Path state(){return plugin.getDataFolder().toPath().resolve("smp-village-overworld.properties");}
-    private void persist(boolean complete)throws java.io.IOException{
-        Properties p=new Properties();
-        p.setProperty("world",world.getUID().toString());p.setProperty("x",Integer.toString(ox));p.setProperty("z",Integer.toString(oz));p.setProperty("base",Integer.toString(base));p.setProperty("complete",Boolean.toString(complete));p.setProperty("revision",Integer.toString(REVISION));p.setProperty("dry-site-verified",Boolean.toString(dryVerified));
-        Path tmp=Files.createTempFile(state().getParent(),"smp-village-",".tmp");
+    private Path worldState(){return world.getWorldFolder().toPath().resolve("larry-smp-village.properties");}
+    private Properties readState(Path path)throws java.io.IOException{
+        Properties p=new Properties();try(var in=Files.newInputStream(path)){p.load(in);}return p;
+    }
+    private void writeState(Path target,Properties p)throws java.io.IOException{
+        Path tmp=Files.createTempFile(target.getParent(),"smp-village-",".tmp");
         try{
             try(var out=Files.newOutputStream(tmp)){p.store(out,"Larry SMP village");}
             try(var ch=java.nio.channels.FileChannel.open(tmp,StandardOpenOption.WRITE)){ch.force(true);}
-            Files.move(tmp,state(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+            try{Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
+            catch(AtomicMoveNotSupportedException e){Files.move(tmp,target,StandardCopyOption.REPLACE_EXISTING);}
         }finally{Files.deleteIfExists(tmp);}
+    }
+    private void persist(boolean complete)throws java.io.IOException{
+        Properties p=new Properties();
+        p.setProperty("world",world.getUID().toString());p.setProperty("x",Integer.toString(ox));p.setProperty("z",Integer.toString(oz));p.setProperty("base",Integer.toString(base));p.setProperty("complete",Boolean.toString(complete));p.setProperty("revision",Integer.toString(REVISION));p.setProperty("dry-site-verified",Boolean.toString(dryVerified));
+        // Persist the reservation with the world itself before changing terrain.
+        writeState(worldState(),p);
+        writeState(state(),p);
     }
     void initialize(){
         if(world!=null)return;
         world=Bukkit.getWorld(plugin.getConfig().getString("smp-spawn.survival-world","world"));
         if(world==null||world.getEnvironment()!=World.Environment.NORMAL){world=null;plugin.getLogger().warning("Village: Overworld indisponible.");return;}
         try{
-            if(Files.exists(state())){
-                Properties p=new Properties();try(var in=Files.newInputStream(state())){p.load(in);}
+            if(Files.exists(state())||Files.exists(worldState())){
+                Properties p=Files.exists(state())?readState(state()):readState(worldState());
+                if(Files.exists(state())&&Files.exists(worldState())){
+                    Properties mirror=readState(worldState());
+                    for(String key:List.of("world","x","z","base"))
+                        if(!Objects.equals(p.getProperty(key),mirror.getProperty(key)))throw new IllegalStateException("Réservations du spawn divergentes : aucune reconstruction.");
+                    // A completed copy always wins over an interrupted reservation.
+                    if(Boolean.parseBoolean(mirror.getProperty("complete")))p=mirror;
+                }
                 if(!world.getUID().toString().equals(p.getProperty("world")))throw new IllegalStateException("Le monde a changé; ne pas reconstruire automatiquement.");
                 ox=Integer.parseInt(p.getProperty("x"));oz=Integer.parseInt(p.getProperty("z"));base=Integer.parseInt(p.getProperty("base"));
                 if(base<world.getMinHeight()+16||base+64>=world.getMaxHeight()||!insideBorder(ox,oz))throw new IllegalStateException("Zone enregistrée invalide.");
                 reserved=true;dryVerified=Boolean.parseBoolean(p.getProperty("dry-site-verified"));
-                ready=Boolean.parseBoolean(p.getProperty("complete"))&&Integer.toString(REVISION).equals(p.getProperty("revision"));
-                if(ready){world.setSpawnLocation(ox,base+1,oz+10,180f);return;}
+                ready=Boolean.parseBoolean(p.getProperty("complete"));
+                if(ready){
+                    // Never rebuild a completed village just because the plugin version changed.
+                    if(!Files.exists(worldState()))writeState(worldState(),p);
+                    if(!Files.exists(state()))writeState(state(),p);
+                    plugin.getLogger().info("Village existant conservé (révision "+p.getProperty("revision")+") : "+ox+", "+oz);
+                    return;
+                }
+                // An incomplete build is not silently restarted after a plugin replacement.
+                if(!plugin.getConfig().getBoolean("smp-spawn.resume-incomplete",false)){
+                    plugin.getLogger().warning("Village inachevé conservé sans modification. Pour reprendre volontairement : smp-spawn.resume-incomplete: true.");
+                    return;
+                }
                 if(!dryVerified){
                     // Do not resume an old unverified site until its terrain has been checked.
                     legacyScan=true;
@@ -76,6 +104,9 @@ final class LarrySmpSpawn implements Listener {
                 persist(false);
                 beginBuild();
             }else{
+                if(!plugin.allowNewVillage()&&!plugin.getConfig().getBoolean("smp-spawn.allow-new-on-existing-world",false)){
+                    plugin.getLogger().warning("Aucun fichier de spawn sur un serveur déjà initialisé : aucune génération automatique. Restaurer la réservation ou autoriser explicitement la création.");return;
+                }
                 prepareCandidates();
                 nextCandidate();
             }
@@ -352,10 +383,11 @@ final class LarrySmpSpawn implements Listener {
         block.setType(SPRUCE_SIGN,false);
         if(block.getState() instanceof Sign sign){for(int i=0;i<Math.min(4,lines.length);i++)sign.setLine(i,lines[i]);sign.update(true,false);}
     }
+    private Location villageLocation(){return new Location(world,ox+0.5,base+1,oz+10.5,180f,0f);}
     boolean isVillage(Location l){return (reserved||checkingSite)&&world!=null&&l.getWorld()==world&&Math.abs((long)l.getBlockX()-ox)<=(checkingSite?SITE_RADIUS:RADIUS)&&Math.abs((long)l.getBlockZ()-oz)<=(checkingSite?SITE_RADIUS:RADIUS);}
     void firstArrival(Player p){
         if(!ready||!newcomers.remove(p.getUniqueId())||!plugin.getConfig().getBoolean("smp-spawn.first-arrival",true)||p.getPersistentDataContainer().has(visited))return;
-        if(plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&p.teleport(world.getSpawnLocation())){
+        if(plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&p.teleport(villageLocation())){
             p.getPersistentDataContainer().set(visited,PersistentDataType.BYTE,(byte)1);
             p.sendMessage(ChatColor.GOLD+"Bienvenue au village Larry SMP ! "+ChatColor.GRAY+"Suis les chemins pour partir en survie.");
         }
@@ -370,7 +402,7 @@ final class LarrySmpSpawn implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin,()->{
             if(!pending.remove(p.getUniqueId(),token))return;
             if(!plugin.authenticatedPlayer(p)||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL||p.getWorld()!=start.getWorld()||p.getLocation().distanceSquared(start)>0.25){if(p.isOnline())p.sendMessage("Téléportation annulée.");return;}
-            p.teleport(world.getSpawnLocation());
+            p.teleport(villageLocation());
         },100L);
         return true;
     }
