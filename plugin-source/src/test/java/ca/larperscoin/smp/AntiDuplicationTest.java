@@ -74,7 +74,12 @@ public final class AntiDuplicationTest {
         check(MarketPolicy.fastPrice(1,1,1)==0.88,"12 percent immediate cut");
         check(MarketPolicy.fastPrice(0.50,1,10)==0.40,"60 percent base floor");
         check(MarketPolicy.fastPrice(0.01,0.01,10)==0.01,"minimum price unchanged");
-        check(Math.abs(MarketPolicy.net(0.0095,1)-0.01)<1e-9,"net minimum after tax");
+        check(Math.abs(MarketPolicy.net(0.0095,1)-0.0095)<1e-9,"gross minimum does not waive tax");
+        check(MarketPolicy.net(0.095,10)==0.095,"tax on stack at gross minimum");
+        check(MarketPolicy.unpricedSales(512,512)==0,"rapidly repriced volume excluded");
+        check(MarketPolicy.periodicPrice(0.88,512,512)==0.88,"no second cut for same sales");
+        check(MarketPolicy.periodicPrice(0.88,1024,512)==0.7744,"only new sales lower price");
+        check(MarketPolicy.unpricedSales(5,10)==0,"legacy overcount cannot increase prices");
         check(!MarketPolicy.safeSale(0.0099),"unsafe arbitrage suspended");
         check(MarketPolicy.canAdmit(99,false),"last ordinary seat");
         check(!MarketPolicy.canAdmit(100,false),"ordinary queue at capacity");
