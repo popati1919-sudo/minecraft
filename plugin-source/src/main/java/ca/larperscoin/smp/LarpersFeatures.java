@@ -2892,35 +2892,132 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             });
         }
     }
+    private static final List<String> TAB_MONEY=List.of("0.01","1","10","50","100","500","1000","10000");
+    private static List<String> tabNumbers(int max,int... values){
+        return Arrays.stream(values).filter(v->v>=0&&v<=max).mapToObj(Integer::toString).toList();
+    }
+    private List<String> tabPlayers(CommandSender sender,boolean excludeSelf){
+        return Bukkit.getOnlinePlayers().stream().filter(p->!(sender instanceof Player viewer)||viewer.canSee(p))
+            .filter(p->!excludeSelf||!p.equals(sender)).map(Player::getName).toList();
+    }
+    private List<String> tabClanNames(){
+        var clans=db.getConfigurationSection("clans");return clans==null?List.of():new ArrayList<>(clans.getKeys(false));
+    }
+    private List<String> tabAuctions(Player p,boolean cancel){
+        var section=core.auctions();if(section==null||p==null)return List.of();
+        List<String> ids=new ArrayList<>();
+        for(String id:section.getKeys(false)){
+            var entry=section.getConfigurationSection(id);if(entry==null)continue;
+            boolean own=p.getUniqueId().toString().equals(entry.getString("sellerId"));
+            if(cancel?own:!own&&System.currentTimeMillis()-entry.getLong("created",0L)<=7L*86400000L)ids.add(id);
+        }
+        return ids;
+    }
     @Override public List<String> onTabComplete(CommandSender s,Command c,String alias,String[] a) {
-        if(c.getName().equalsIgnoreCase("sell") && a.length==1 && "all".startsWith(a[0].toLowerCase(Locale.ROOT)))return List.of("all");
-        if(c.getName().equalsIgnoreCase("trade") && a.length==1) {
-            List<String> options=new ArrayList<>(List.of("accept","cancel"));
-            Bukkit.getOnlinePlayers().stream().filter(p->!p.equals(s)).map(Player::getName).forEach(options::add);
-            return options.stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
+        if(a.length==0||!c.testPermissionSilent(s))return List.of();
+        String cmd=c.getName().toLowerCase(Locale.ROOT);
+        Player p=s instanceof Player player?player:null;
+        // Never suggest account passwords or reveal data to unauthenticated players.
+        if(Set.of("login","register").contains(cmd)||p!=null&&!core.authenticatedPlayer(p))return List.of();
+        boolean admin=s.isOp()||s.hasPermission("larpers.admin"),staff=staff(s);
+        boolean ac=admin||s.hasPermission("larpers.anticheat.mod")||s.hasPermission("larpers.anticheat.use");
+        boolean lobby=plugin.getConfig().getBoolean("network.auth-only",false);
+        if(p!=null&&lobby&&Set.of("clan","quest","succes","shop","sell","ah","trade","rank","admin","freeze","invsee","vanish","staffchat","top","check").contains(cmd))return List.of();
+        if(p!=null&&Set.of("clan","quest","ah","shop","sell","trade").contains(cmd)&&!core.isEconomyPlayer(p))return List.of();
+        int n=a.length;
+        String first=a[0].toLowerCase(Locale.ROOT),second=n>1?a[1].toLowerCase(Locale.ROOT):"";
+        String own=p==null?null:clanOf(p.getUniqueId());
+        Collection<String> choices=List.of();
+        switch(cmd){
+            case "shop" -> {
+                if(n==1)choices=List.of("search","buy","sell");
+                else if(n==2&&(first.equals("buy")||first.equals("search")))choices=SHOP.keySet();
+                else if(n==3&&first.equals("buy")&&SHOP.containsKey(second))choices=tabNumbers(64,1,2,4,8,16,32,64);
+                else if(n==2&&first.equals("sell")&&p!=null&&isSellable(p.getInventory().getItemInMainHand())){
+                    int count=p.getInventory().getItemInMainHand().getAmount();
+                    List<String> sizes=new ArrayList<>(tabNumbers(count,1,2,4,8,16,32,64));sizes.add(Integer.toString(count));choices=sizes;
+                }
+            }
+            case "sell" -> {if(n==1)choices=List.of("all");}
+            case "ah" -> {
+                if(n==1)choices=List.of("list","search","sell","buy","cancel");
+                else if(n==2)switch(first){
+                    case "search" -> {var options=new ArrayList<String>(SHOP.keySet());options.add("clear");options.addAll(tabPlayers(s,false));choices=options;}
+                    case "sell" -> choices=TAB_MONEY;
+                    case "buy","cancel" -> choices=tabAuctions(p,first.equals("cancel"));
+                }
+            }
+            case "pay","bounty" -> {
+                if(n==1){var options=new ArrayList<>(tabPlayers(s,true));if(cmd.equals("bounty"))options.add("list");choices=options;}
+                else if(n==2&&!first.equals("list")&&Bukkit.getPlayerExact(a[0])!=null)choices=TAB_MONEY;
+            }
+            case "balance","history" -> {if(n==1&&staff)choices=tabPlayers(s,false);}
+            case "eco" -> {
+                if(admin){
+                    if(n==1)choices=List.of("give","take","set");
+                    else if(Set.of("give","take","set").contains(first)){
+                        if(n==2)choices=tabPlayers(s,false);
+                        else if(n==3)choices=TAB_MONEY;
+                    }
+                }
+            }
+            case "lottery" -> {
+                if(n==1)choices=admin?List.of("menu","pot","buy","start","draw","stop"):List.of("menu","pot","buy");
+                else if(n==2&&first.equals("buy"))choices=List.of("1","10","50","100","500","1000");
+                else if(n==2&&admin&&first.equals("start"))choices=List.of("1","5","10","15","30","60","120","1440");
+            }
+            case "trade" -> {if(n==1){var options=new ArrayList<>(tabPlayers(s,true));options.addAll(List.of("accept","cancel"));choices=options;}}
+            case "quest" -> {if(n==1)choices=List.of("claim","weekly");else if(n==2&&first.equals("weekly"))choices=List.of("claim");}
+            case "clan" -> {
+                if(n==1)choices=List.of("create","invite","join","leave","transfer","disband","info","role","bank","top","allies","level","chest","audit","stats","leaderboard","skills","help");
+                else if(n==2)switch(first){
+                    case "join" -> {if(own==null&&p!=null){String invited=db.getString("invites."+p.getUniqueId());if(invited!=null)choices=List.of(invited);}}
+                    case "invite" -> {if(own!=null)choices=Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&clanOf(t.getUniqueId())==null&&p.canSee(t)).map(Player::getName).toList();}
+                    case "role","transfer" -> {if(own!=null&&p!=null)choices=Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&own.equals(clanOf(t.getUniqueId()))&&p.canSee(t)).map(Player::getName).toList();}
+                    case "disband" -> choices=List.of("confirm");
+                    case "bank" -> choices=List.of("deposit","withdraw");
+                    case "allies" -> choices=List.of("request","accept","remove");
+                    case "chest" -> choices=List.of("upgrade");
+                    case "skills" -> choices=List.of("upgrade","quests","color");
+                }
+                else if(n==3)switch(first){
+                    case "role" -> choices=List.of("officer","member");
+                    case "bank" -> {if(Set.of("deposit","withdraw").contains(second))choices=TAB_MONEY;}
+                    case "allies" -> {if(own!=null)switch(second){
+                        case "request" -> choices=tabClanNames().stream().filter(t->!t.equals(own)&&!db.getStringList(clanPath(own)+".allies").contains(t)).toList();
+                        case "remove" -> choices=db.getStringList(clanPath(own)+".allies");
+                        case "accept" -> {var requests=db.getConfigurationSection("alliance-requests."+own);if(requests!=null)choices=requests.getKeys(false);}
+                    }}
+                    case "skills" -> {if(second.equals("upgrade"))choices=Arrays.stream(ClanSkills.Skill.values()).map(skill->skill.id).toList();
+                        else if(second.equals("color")&&own!=null)choices=tabNumbers(skillRank(own,ClanSkills.Skill.PRESTIGE),0,1,2,3,4,5);}
+                }
+            }
+            case "admin" -> {
+                if(admin){
+                    if(n==1)choices=List.of("help","journalmodo","market","reset","ip","event");
+                    else if(n==2)switch(first){
+                        case "market" -> choices=List.of("increase","edit","move");
+                        case "event" -> choices=List.of("list","start","stop","status");
+                        case "reset" -> choices=tabPlayers(s,false);
+                        case "journalmodo" -> choices=List.of("1","2","3","4","5");
+                    }
+                    else if(n==3&&first.equals("market")){
+                        if(second.equals("increase"))choices=List.of("0","0.5","1","2","5","10","100");
+                        else if(second.equals("move"))choices=SHOP.keySet();
+                    }else if(n==3&&first.equals("event")&&second.equals("start"))choices=List.of("melange","quiz","calcul","reaction");
+                    else if(n==4&&first.equals("event")&&second.equals("start"))choices=TAB_MONEY;
+                    else if(n==4&&first.equals("market")&&second.equals("move")&&SHOP.containsKey(a[2].toLowerCase(Locale.ROOT)))choices=tabNumbers(orderedShopKeys(shopCategoryFor(a[2].toLowerCase(Locale.ROOT))).size(),1,2,3,4,5,10,20,30);
+                    else if(n==5&&first.equals("market")&&second.equals("move"))choices=AISLES;
+                }
+            }
+            case "rank","freeze","invsee" -> {if(n==1&&(cmd.equals("rank")?admin:staff))choices=tabPlayers(s,false);}
+            case "ac" -> {if(ac){if(n==1)choices=admin?List.of("help","status","alerts","info","top","log","reset","reload"):List.of("help","status","alerts","info","top","log");else if(n==2&&(first.equals("info")||admin&&first.equals("reset")))choices=tabPlayers(s,false);}}
+            case "modo" -> {if(n==1&&staff)choices=List.of("help");}
+            case "tp" -> {if(n==1&&(p!=null&&staff&&watch.active(p)||s.hasPermission("minecraft.command.teleport")))choices=tabPlayers(s,true);}
+            default -> { }
         }
-        if(c.getName().equalsIgnoreCase("admin") && !s.isOp() && !s.hasPermission("larpers.admin"))return List.of();
-        if(c.getName().equalsIgnoreCase("admin")&&a.length==1)return List.of("help","journalmodo","market","reset","ip","event").stream().filter(x->x.startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
-        if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("market"))return List.of("increase");
-        if(c.getName().equalsIgnoreCase("admin")&&a.length==3&&a[0].equalsIgnoreCase("market")&&a[1].equalsIgnoreCase("increase"))return List.of("0","0.5","1","2","5","10");
-        if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("event"))return List.of("list","start","stop","status");
-        if(c.getName().equalsIgnoreCase("admin")&&a.length==3&&a[0].equalsIgnoreCase("event")&&a[1].equalsIgnoreCase("start"))return List.of("melange","quiz","calcul","reaction");
-        if(c.getName().equalsIgnoreCase("admin")&&a.length==2&&a[0].equalsIgnoreCase("reset"))
-            return Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
-        if(c.getName().equalsIgnoreCase("clan")&&a.length==1)return List.of("create","invite","join","leave","transfer","disband","info","role","bank","top","allies","level","chest","audit","stats","leaderboard","skills","help").stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(a[0].toLowerCase(Locale.ROOT))).toList();
-        if(c.getName().equalsIgnoreCase("clan")&&a.length==2&&a[0].equalsIgnoreCase("skills"))return List.of("upgrade","quests","color");
-        if(c.getName().equalsIgnoreCase("clan")&&a.length==3&&a[0].equalsIgnoreCase("skills")&&a[1].equalsIgnoreCase("upgrade"))return Arrays.stream(ClanSkills.Skill.values()).map(skill->skill.id).filter(x->x.startsWith(a[2].toLowerCase(Locale.ROOT))).toList();
-        if(c.getName().equalsIgnoreCase("clan")&&a.length==2&&a[0].equalsIgnoreCase("invite")) {
-            return Bukkit.getOnlinePlayers().stream()
-                    .filter(target->!target.getUniqueId().equals(s instanceof Player player?player.getUniqueId():null))
-                    .filter(target->!db.contains("clan-members."+target.getUniqueId()))
-                    .map(Player::getName)
-                    .filter(name->name.toLowerCase(Locale.ROOT).startsWith(a[1].toLowerCase(Locale.ROOT)))
-                    .sorted(String.CASE_INSENSITIVE_ORDER).toList();
-        }
-        if(c.getName().equalsIgnoreCase("ah")&&a.length==1)return List.of("list","search","sell","buy");
-        if(c.getName().equalsIgnoreCase("ah")&&a.length==2&&a[0].equalsIgnoreCase("search"))return List.of("clear");
-        if(c.getName().equalsIgnoreCase("lottery")&&a.length==2&&a[0].equalsIgnoreCase("buy"))return List.of("1","10","50","100","500","1000");
-        return List.of();
+        String prefix=a[n-1].toLowerCase(Locale.ROOT);
+        return choices.stream().filter(Objects::nonNull).filter(v->v.toLowerCase(Locale.ROOT).startsWith(prefix))
+            .distinct().sorted(String.CASE_INSENSITIVE_ORDER).limit(1000).toList();
     }
 }
