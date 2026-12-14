@@ -70,11 +70,11 @@ jobs:
           cp "$plugin_jar" "$ROOT/Lobby/plugins/LarpersCoin.jar"
 
           # EduGeyser + EduFloodgate: Minecraft Education et Bedrock via Velocity.
-          edugeyser_meta="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduGeyser/releases/latest)"
+          edugeyser_meta="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduGeyser/releases/tags/v2.28.0-edu)"
           edugeyser_url="$(echo "$edugeyser_meta" | jq -r '.assets[] | select(.name == "EduGeyser-Velocity.jar") | .browser_download_url' | head -n 1)"
           test -n "$edugeyser_url"
           curl -fL "$edugeyser_url" -o "$ROOT/Velocity/plugins/EduGeyser-Velocity.jar"
-          edufloodgate_meta="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduFloodgate/releases/latest)"
+          edufloodgate_meta="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduFloodgate/releases/tags/v2.2.5-edu.13)"
           edufloodgate_velocity_url="$(echo "$edufloodgate_meta" | jq -r '.assets[] | select(.name == "edufloodgate-velocity.jar") | .browser_download_url' | head -n 1)"
           edufloodgate_paper_url="$(echo "$edufloodgate_meta" | jq -r '.assets[] | select(.name == "edufloodgate-spigot.jar") | .browser_download_url' | head -n 1)"
           test -n "$edufloodgate_velocity_url"
@@ -491,39 +491,18 @@ jobs:
           pause
           EOF
 
+          cp plugin-source/tools/CONFIGURER-EDU-BEDROCK.ps1 "$ROOT/"
           cat > "$ROOT/CONFIGURER-BEDROCK.bat" <<'EOF'
           @echo off
-          cd /d "%~dp0Velocity"
-          if not exist "plugins\Geyser-Velocity\config.yml" (
-            echo Lance Velocity une fois, puis ferme-le avec CTRL+C.
-            pause
-            exit /b 1
-          )
-          powershell -NoProfile -ExecutionPolicy Bypass -Command "$p='plugins\Geyser-Velocity\config.yml'; $s=Get-Content -Raw $p; $s=[regex]::Replace($s,'(?m)^(\s*auth-type\s*:\s*)[^\r\n]+','$1floodgate'); $s=[regex]::Replace($s,'(?m)^(\s*transport\s*:\s*)[^\r\n]+','$1nethernet'); Set-Content -Path $p -Value $s -Encoding utf8"
-          if errorlevel 1 (echo Echec de configuration Geyser.& pause & exit /b 1)
-          echo EduGeyser configure: EduFloodgate + NetherNet. Ouvre TCP et UDP 19132.
+          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CONFIGURER-EDU-BEDROCK.ps1"
+          if errorlevel 1 (echo Configuration impossible. Consulte le message ci-dessus.& pause & exit /b 1)
           pause
           EOF
 
           cat > "$ROOT/CONFIGURER-RESEAU.bat" <<'EOF'
           @echo off
-          cd /d "%~dp0"
-          set "FGKEY=%~dp0Velocity\plugins\floodgate\key.pem"
-          if not exist "%FGKEY%" (
-            echo Cle EduFloodgate introuvable.
-            echo Demarre Velocity une fois, puis ferme-le proprement.
-            pause
-            exit /b 1
-          )
-          for %%S in (Lobby SMP) do (
-            if not exist "%%S\plugins\floodgate" mkdir "%%S\plugins\floodgate"
-            copy /Y "%FGKEY%" "%%S\plugins\floodgate\key.pem" >nul
-          )
-          echo.
-          echo Cle EduFloodgate partagee avec Lobby et SMP.
-          echo L'authentification des joueurs est geree par LarpersCoin.
-          echo Redemarre Lobby, SMP puis Velocity.
-          pause
+          call "%~dp0CONFIGURER-BEDROCK.bat"
+          exit /b %errorlevel%
           EOF
 
           cp plugin-source/tools/MAJ-PLUGIN.ps1 "$ROOT/"
@@ -595,8 +574,8 @@ jobs:
           1. Installer Java 25.
           2. Lire https://aka.ms/MinecraftEULA et accepter l'EULA dans Lobby/eula.txt et SMP/eula.txt.
           3. Lancer DEMARRER-VELOCITY-INITIAL.bat une seule fois; attendre la generation des fichiers, puis arreter Velocity avec CTRL+C.
-          4. Lancer CONFIGURER-RESEAU.bat pour partager la cle Floodgate sur Lobby/SMP.
-          5. Lancer CONFIGURER-BEDROCK.bat (auth-type floodgate + transport nethernet).
+          4. Lancer CONFIGURER-RESEAU.bat (ou CONFIGURER-BEDROCK.bat): partage de la cle et activation des donnees Floodgate vers les backends.
+          5. Verifier que les ports TCP et UDP 19132 sont accessibles; Education: identifiant de connexion imprime par EduGeyser au demarrage.
           6. Lancer START-NETWORK.bat: il demarre Lobby, SMP, puis Velocity.
           7. Lancer OUVRIR-PORTS-WINDOWS.bat en administrateur; rediriger TCP 25565 et TCP+UDP 19132 sur le routeur.
           8. Les ports 25566 et 25567 restent locaux: ne pas les exposer sur Internet.
