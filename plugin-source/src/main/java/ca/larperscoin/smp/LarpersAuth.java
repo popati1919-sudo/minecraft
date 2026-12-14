@@ -430,9 +430,13 @@ final class LarpersAuth implements Listener {
             catch(java.nio.file.AtomicMoveNotSupportedException ex){java.nio.file.Files.move(tmp,target,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
             everLoaded=true;fingerprint=fingerprint(java.nio.file.Files.readAllBytes(target));java.nio.file.Files.writeString(initializedMarker(),"initialized\n");lastRead=file.lastModified();lastSize=file.length();return true;
             }
-        }catch(IOException ex){
+        }catch(IOException | RuntimeException ex){
             plugin.getLogger().severe("Impossible de sauvegarder auth.yml: "+ex.getMessage());
-            lastRead=-1;reloadAccounts();return false;
+            // The in-memory YAML was already mutated. Force a real disk reload,
+            // even if the bytes on disk have not changed since the last read.
+            accountsReadable=false;fingerprint=null;lastRead=-1;
+            accounts=new YamlConfiguration();
+            reloadAccounts();return false;
         }finally{if(tmp!=null)try{java.nio.file.Files.deleteIfExists(tmp);}catch(IOException ignored){}}
     }
 
