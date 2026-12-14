@@ -2216,11 +2216,23 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             }
             String bucket=Long.toString(second);
             buckets.set(bucket,buckets.getDouble(bucket)+e.getValue());
-            double count=old+e.getValue();
-            long steps=MarketPolicy.steps(old,count);if(steps==0)continue;
+            long steps=MarketPolicy.steps(0,old+e.getValue());
+            if(steps==0)continue;
+            // Consume each priced unit exactly once, oldest first. Expired
+            // unpriced units still count in the six-hour window.
+            double remaining=steps*(double)MarketPolicy.THRESHOLD;
+            var stamps=new ArrayList<>(buckets.getKeys(false));
+            stamps.sort(Comparator.comparingLong(Long::parseLong));
+            for(String stamp:stamps){
+                if(remaining<=0)break;
+                double value=buckets.getDouble(stamp);
+                double consumed=Math.min(value,remaining);
+                remaining-=consumed;
+                if(value<=consumed)buckets.set(stamp,null);
+                else buckets.set(stamp,value-consumed);
+            }
             double current=rawShopSellPrice(key),base=SHOP_PRICES.getOrDefault(key,.05);
             double next=MarketPolicy.fastPrice(current,base,steps);
-            // All complete threshold groups have been considered, including groups at the price floor.
             String priced="market.priced-volume."+key;
             db.set(priced,db.getDouble(priced,0)+steps*(double)MarketPolicy.THRESHOLD);
             if(next<current){db.set("shop.sell-prices."+key,next);db.set("shop.buy-prices."+key,Math.round(next*2.8*10000)/10000.0);changed=true;}
