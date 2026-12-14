@@ -132,6 +132,10 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
             return;
         }
         antiCheat = new LarpersAntiCheat(this);
+        // Install the shared contextual completer after all command executors are registered.
+        for(String name:getDescription().getCommands().keySet()){
+            if(getCommand(name)!=null&&!Set.of("ram","mute","unmute","banip","listban").contains(name))getCommand(name).setTabCompleter(features);
+        }
         webDashboard = new LarpersWebDashboard(this, this);
         long lotteryEnd=data.getLong("lottery.ends-at",0L);
         if(data.getBoolean("lottery.active",false)) {
