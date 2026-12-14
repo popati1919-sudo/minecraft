@@ -95,7 +95,9 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         try {
             File featuresFile=new File(getDataFolder(),"features.yml");
             Path initialized=getDataFolder().toPath().resolve("data-initialized");
-            newVillageAllowed=!Files.exists(initialized)&&!dataFile.exists()&&!featuresFile.exists();
+            Path survivalWorld=getServer().getWorldContainer().toPath().resolve(getConfig().getString("smp-spawn.survival-world","world"));
+            boolean existingWorld=Files.exists(survivalWorld.resolve("level.dat"))||Files.exists(survivalWorld.resolve("level.dat_old"))||Files.exists(survivalWorld.resolve("region"))||Files.exists(survivalWorld.resolve("dimensions"))||Files.exists(survivalWorld.resolve("larry-smp-village.properties"));
+            newVillageAllowed=!existingWorld&&!Files.exists(initialized)&&!dataFile.exists()&&!featuresFile.exists();
             LarryPersistence.snapshot(this);
             if (Files.exists(initialized) || dataFile.exists() != featuresFile.exists()) {
                 if (!dataFile.isFile() || !featuresFile.isFile()) throw new IOException("data.yml ou features.yml manquant");
