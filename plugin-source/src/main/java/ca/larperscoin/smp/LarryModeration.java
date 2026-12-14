@@ -16,10 +16,27 @@ final class LarryModeration implements Listener, CommandExecutor {
     LarryModeration(LarpersCoin plugin) {
         this.plugin=plugin;
         store=new LarryServiceData(plugin);
-        for(String command: new String[]{"mute","unmute","banip","listban"}) plugin.getCommand(command).setExecutor(this);
+        for(String command: new String[]{"mute","unmute","banip","listban"}){
+            plugin.getCommand(command).setExecutor(this);
+            plugin.getCommand(command).setTabCompleter(this::complete);
+        }
         Bukkit.getPluginManager().registerEvents(this,plugin);
         Bukkit.getScheduler().runTaskTimerAsynchronously(plugin,store::refresh,20L,40L);
         if(Bukkit.getPluginManager().isPluginEnabled("LuckPerms")) ModoGroup.install(plugin);
+    }
+    private List<String> complete(CommandSender sender,Command cmd,String alias,String[] args){
+        if(args.length==0||!cmd.testPermissionSilent(sender)||sender instanceof Player p&&!plugin.authenticatedPlayer(p))return List.of();
+        boolean admin=sender.hasPermission("larpers.admin");
+        if(!admin&&!sender.hasPermission("larpers.moderate"))return List.of();
+        Collection<String> choices=List.of();
+        String name=cmd.getName();
+        if(name.equals("listban")&&args.length==1&&admin)choices=List.of("players","ips");
+        else if(name.equals("unmute")&&args.length==1)choices=store.snapshot().values().stream().map(LarryServiceData.Mute::name).toList();
+        else if((name.equals("mute")||name.equals("banip")&&admin)&&args.length==1)
+            choices=Bukkit.getOnlinePlayers().stream().filter(p->!(sender instanceof Player viewer)||viewer.canSee(p)).filter(p->!p.isOp()&&!p.hasPermission("larpers.admin")).map(Player::getName).toList();
+        else if(name.equals("mute")&&args.length==2)choices=List.of("5m","10m","30m","1h","6h","1d","7d");
+        String prefix=args[args.length-1].toLowerCase(Locale.ROOT);
+        return choices.stream().filter(Objects::nonNull).filter(v->v.toLowerCase(Locale.ROOT).startsWith(prefix)).distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
     }
     private void persist(CommandSender sender,UUID id,LarryServiceData.Mute mute){
         if(!pending.add(id)){sender.sendMessage("Une modification est déjà en cours.");return;}
