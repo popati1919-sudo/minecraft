@@ -115,6 +115,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         try{if(file.exists())db.load(file);}catch(Exception ex){throw new IllegalStateException("features.yml illisible",ex);}
         auctionsReady=core.migrateAuctions(db.getConfigurationSection("ah"));
         for(var e:SHOP_PRICES.entrySet()){String k=e.getKey();if(!db.contains("shop.sell-prices."+k))db.set("shop.sell-prices."+k,e.getValue());if(!db.contains("shop.buy-prices."+k))db.set("shop.buy-prices."+k,Math.max(.02,e.getValue()*2.8));}
+        initializePricingAccounting();
         if(!db.contains("market.inactivity-start"))db.set("market.inactivity-start",System.currentTimeMillis());
         Bukkit.getScheduler().runTask(plugin,this::refreshRecipeCatalog);
         if(!plugin.getConfig().getBoolean("network.auth-only",false))
@@ -2175,13 +2176,32 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return true;
     }
 
+    private Map<String,Double> windowSalesByFamily(){
+        Map<String,Double> sales=new HashMap<>();
+        for(String key:SHOP.keySet()){
+            long count=Math.max(0,db.getLong("market.window-sold."+key,0));
+            MarketUnit unit=MARKET_UNITS.get(key);
+            sales.merge(unit==null?key:unit.key(),unit==null?(double)count:count*(double)unit.quantity(),Double::sum);
+        }
+        return sales;
+    }
+    private void initializePricingAccounting(){
+        if(db.getBoolean("market.pricing-accounting-v2"))return;
+        // Old windows do not identify which exact sales were repriced immediately.
+        // Conservatively consider that window already priced if a rapid cut occurred.
+        if(db.getLong("market.last-fast-refresh",0)>db.getLong("market.last-refresh",0)){
+            windowSalesByFamily().forEach((key,count)->db.set("market.priced-volume."+key,count));
+        }
+        // Keep legacy history untouched; the new rolling buckets start fresh.
+        db.set("market.pricing-accounting-v2",true);
+    }
     private static final long FAST_MARKET_WINDOW=MarketPolicy.WINDOW_MILLIS;
     private void recordFastSales(Map<String,Long> quantities){
         long now=System.currentTimeMillis();Map<String,Double> normalized=new HashMap<>();
         for(var e:quantities.entrySet()){MarketUnit unit=MARKET_UNITS.get(e.getKey());normalized.merge(unit==null?e.getKey():unit.key(),e.getValue()*(unit==null?1:unit.quantity()),Double::sum);}
         boolean changed=false;
         for(var e:normalized.entrySet()){
-            String key=e.getKey(),path="market.fast-sales."+key;
+            String key=e.getKey(),path="market.fast-sales-v2."+key;
             long second=now/1000L;
             long oldest=second-FAST_MARKET_WINDOW/1000L+1;
             var buckets=db.getConfigurationSection(path);
@@ -2200,6 +2220,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             long steps=MarketPolicy.steps(old,count);if(steps==0)continue;
             double current=rawShopSellPrice(key),base=SHOP_PRICES.getOrDefault(key,.05);
             double next=MarketPolicy.fastPrice(current,base,steps);
+            // All complete threshold groups have been considered, including groups at the price floor.
+            String priced="market.priced-volume."+key;
+            db.set(priced,db.getDouble(priced,0)+steps*(double)MarketPolicy.THRESHOLD);
             if(next<current){db.set("shop.sell-prices."+key,next);db.set("shop.buy-prices."+key,Math.round(next*2.8*10000)/10000.0);changed=true;}
         }
         if(changed){rebuildRecipeCaps();db.set("market.last-fast-refresh",now);plugin.getLogger().info("Marché Larry : prix ajustés immédiatement après un afflux de ventes.");}
@@ -2233,18 +2256,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     private void recalculateMarketPrices() {
         String snapshot=db.saveToString();
-        Map<String,Double> sales=new HashMap<>();
-        for(String key:SHOP.keySet()) {
-            long count=Math.max(0,db.getLong("market.window-sold."+key,0));
-            MarketUnit unit=MARKET_UNITS.get(key);
-            sales.merge(unit==null ? key : unit.key(),unit==null ? (double)count : count*unit.quantity(),Double::sum);
-        }
+        Map<String,Double> sales=windowSalesByFamily();
         for(var entry:SHOP_PRICES.entrySet()) {
             String key=entry.getKey();
             if(MARKET_UNITS.containsKey(key)) continue;
             double sold=sales.getOrDefault(key,0.0);
-            if(sold<=0)continue; // Ne jamais annuler les hausses dues à une absence d’achat.
-            double sell=Math.min(rawShopSellPrice(key),Math.max(.01,rawShopSellPrice(key)*(1-Math.min(.60,sold/512.0*.12))));
+            double alreadyPriced=db.getDouble("market.priced-volume."+key,0);
+            if(MarketPolicy.unpricedSales(sold,alreadyPriced)<=0)continue;
+            double sell=MarketPolicy.periodicPrice(rawShopSellPrice(key),sold,alreadyPriced);
             db.set("shop.sell-prices."+key,Math.round(sell*10000)/10000.0);
             db.set("shop.buy-prices."+key,Math.round(sell*2.8*10000)/10000.0);
         }
@@ -2256,6 +2275,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             db.set("market.window-sold."+key,0L);
         }
         long now=System.currentTimeMillis();
+        db.set("market.priced-volume",null);
+        db.set("market.fast-sales-v2",null);
         db.set("market.last-refresh",now);
         db.set("market.next-refresh",now+MARKET_REFRESH_MILLIS);
         if(!save()){
@@ -2900,6 +2921,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return Bukkit.getOnlinePlayers().stream().filter(p->!(sender instanceof Player viewer)||viewer.canSee(p))
             .filter(p->!excludeSelf||!p.equals(sender)).map(Player::getName).toList();
     }
+    private List<String> tabKnownPlayers(CommandSender sender){
+        var names=new ArrayList<>(tabPlayers(sender,false));
+        for(OfflinePlayer offline:Bukkit.getOfflinePlayers()){
+            if(!offline.isOnline()&&offline.hasPlayedBefore()&&offline.getName()!=null)names.add(offline.getName());
+        }
+        return names;
+    }
     private List<String> tabClanNames(){
         var clans=db.getConfigurationSection("clans");return clans==null?List.of():new ArrayList<>(clans.getKeys(false));
     }
@@ -2922,7 +2950,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         boolean admin=s.isOp()||s.hasPermission("larpers.admin"),staff=staff(s);
         boolean ac=admin||s.hasPermission("larpers.anticheat.mod")||s.hasPermission("larpers.anticheat.use");
         boolean lobby=plugin.getConfig().getBoolean("network.auth-only",false);
-        if(p!=null&&lobby&&Set.of("clan","quest","succes","shop","sell","ah","trade","rank","admin","freeze","invsee","vanish","staffchat","top","check").contains(cmd))return List.of();
+        if(lobby&&!LarpersCoin.lobbyTabAllowed(cmd))return List.of();
         if(p!=null&&Set.of("clan","quest","ah","shop","sell","trade").contains(cmd)&&!core.isEconomyPlayer(p))return List.of();
         int n=a.length;
         String first=a[0].toLowerCase(Locale.ROOT),second=n>1?a[1].toLowerCase(Locale.ROOT):"";
@@ -2951,13 +2979,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(n==1){var options=new ArrayList<>(tabPlayers(s,true));if(cmd.equals("bounty"))options.add("list");choices=options;}
                 else if(n==2&&!first.equals("list")&&Bukkit.getPlayerExact(a[0])!=null)choices=TAB_MONEY;
             }
-            case "balance","history" -> {if(n==1&&staff)choices=tabPlayers(s,false);}
+            case "balance","history" -> {if(n==1&&staff)choices=tabKnownPlayers(s);}
             case "eco" -> {
                 if(admin){
                     if(n==1)choices=List.of("give","take","set");
                     else if(Set.of("give","take","set").contains(first)){
-                        if(n==2)choices=tabPlayers(s,false);
-                        else if(n==3)choices=TAB_MONEY;
+                        if(n==2)choices=tabKnownPlayers(s);
+                        else if(n==3){var amounts=new ArrayList<>(TAB_MONEY);if(first.equals("set"))amounts.add("0");choices=amounts;}
                     }
                 }
             }
@@ -2969,27 +2997,38 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             case "trade" -> {if(n==1){var options=new ArrayList<>(tabPlayers(s,true));options.addAll(List.of("accept","cancel"));choices=options;}}
             case "quest" -> {if(n==1)choices=List.of("claim","weekly");else if(n==2&&first.equals("weekly"))choices=List.of("claim");}
             case "clan" -> {
-                if(n==1)choices=List.of("create","invite","join","leave","transfer","disband","info","role","bank","top","allies","level","chest","audit","stats","leaderboard","skills","help");
+                if(p==null)return List.of();
+                boolean leader=own!=null&&id(p).equals(db.getString(clanPath(own)+".owner"));
+                boolean officer=own!=null&&clanLeaderOrOfficer(p,own);
+                List<String> allowed=new ArrayList<>(List.of("help","top","leaderboard"));
+                if(own==null)allowed.addAll(List.of("create","join"));
+                else{
+                    allowed.addAll(List.of("leave","info","bank","allies","level","chest","stats","skills"));
+                    if(officer)allowed.addAll(List.of("invite","audit"));
+                    if(leader)allowed.addAll(List.of("transfer","disband","role"));
+                }
+                if(n==1)choices=allowed;
+                else if(!allowed.contains(first))return List.of();
                 else if(n==2)switch(first){
                     case "join" -> {if(own==null&&p!=null){String invited=db.getString("invites."+p.getUniqueId());if(invited!=null&&db.getLong("invite-expires."+p.getUniqueId())>System.currentTimeMillis()&&db.contains(clanPath(invited)))choices=List.of(invited);}}
                     case "invite" -> {if(own!=null&&clanLeaderOrOfficer(p,own))choices=Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&clanOf(t.getUniqueId())==null&&p.canSee(t)).map(Player::getName).toList();}
                     case "role","transfer" -> {if(own!=null&&p!=null)choices=Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&own.equals(clanOf(t.getUniqueId()))&&p.canSee(t)).map(Player::getName).toList();}
                     case "disband" -> choices=List.of("confirm");
-                    case "bank" -> choices=List.of("deposit","withdraw");
-                    case "allies" -> choices=List.of("request","accept","remove");
-                    case "chest" -> choices=List.of("upgrade");
-                    case "skills" -> choices=List.of("upgrade","quests","color");
+                    case "bank" -> choices=officer?List.of("deposit","withdraw"):List.of("deposit");
+                    case "allies" -> {if(leader)choices=List.of("request","accept","remove");}
+                    case "chest" -> {if(leader)choices=List.of("upgrade");}
+                    case "skills" -> choices=leader?List.of("upgrade","quests","color"):List.of("quests");
                 }
                 else if(n==3)switch(first){
                     case "role" -> choices=List.of("officer","member");
-                    case "bank" -> {if(Set.of("deposit","withdraw").contains(second))choices=TAB_MONEY;}
-                    case "allies" -> {if(own!=null)switch(second){
+                    case "bank" -> {if(second.equals("deposit")||officer&&second.equals("withdraw"))choices=TAB_MONEY;}
+                    case "allies" -> {if(leader)switch(second){
                         case "request" -> choices=tabClanNames().stream().filter(t->!t.equals(own)&&!db.getStringList(clanPath(own)+".allies").contains(t)).toList();
                         case "remove" -> choices=db.getStringList(clanPath(own)+".allies");
                         case "accept" -> {var requests=db.getConfigurationSection("alliance-requests."+own);if(requests!=null)choices=requests.getKeys(false);}
                     }}
-                    case "skills" -> {if(second.equals("upgrade"))choices=Arrays.stream(ClanSkills.Skill.values()).map(skill->skill.id).toList();
-                        else if(second.equals("color")&&own!=null)choices=tabNumbers(skillRank(own,ClanSkills.Skill.PRESTIGE),0,1,2,3,4,5);}
+                    case "skills" -> {if(leader&&second.equals("upgrade"))choices=Arrays.stream(ClanSkills.Skill.values()).filter(skill->ClanSkills.canUpgrade(skillRank(own,skill),skillPoints(own))&&(skill!=ClanSkills.Skill.STORAGE||chestLevel(own)<7)).map(skill->skill.id).toList();
+                        else if(second.equals("color")&&leader)choices=tabNumbers(skillRank(own,ClanSkills.Skill.PRESTIGE),0,1,2,3,4,5);}
                 }
             }
             case "admin" -> {
