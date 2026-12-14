@@ -2971,8 +2971,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             case "clan" -> {
                 if(n==1)choices=List.of("create","invite","join","leave","transfer","disband","info","role","bank","top","allies","level","chest","audit","stats","leaderboard","skills","help");
                 else if(n==2)switch(first){
-                    case "join" -> {if(own==null&&p!=null){String invited=db.getString("invites."+p.getUniqueId());if(invited!=null)choices=List.of(invited);}}
-                    case "invite" -> {if(own!=null)choices=Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&clanOf(t.getUniqueId())==null&&p.canSee(t)).map(Player::getName).toList();}
+                    case "join" -> {if(own==null&&p!=null){String invited=db.getString("invites."+p.getUniqueId());if(invited!=null&&db.getLong("invite-expires."+p.getUniqueId())>System.currentTimeMillis()&&db.contains(clanPath(invited)))choices=List.of(invited);}}
+                    case "invite" -> {if(own!=null&&clanLeaderOrOfficer(p,own))choices=Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&clanOf(t.getUniqueId())==null&&p.canSee(t)).map(Player::getName).toList();}
                     case "role","transfer" -> {if(own!=null&&p!=null)choices=Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&own.equals(clanOf(t.getUniqueId()))&&p.canSee(t)).map(Player::getName).toList();}
                     case "disband" -> choices=List.of("confirm");
                     case "bank" -> choices=List.of("deposit","withdraw");
@@ -2998,9 +2998,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     else if(n==2)switch(first){
                         case "market" -> choices=List.of("increase","edit","move");
                         case "event" -> choices=List.of("list","start","stop","status");
-                        case "reset" -> choices=tabPlayers(s,false);
+                        case "reset" -> {var names=new ArrayList<>(tabPlayers(s,false));for(OfflinePlayer offline:Bukkit.getOfflinePlayers())if(offline.getName()!=null)names.add(offline.getName());choices=names;}
+                        case "ip" -> choices=List.of(plugin.getConfig().getString("server-display.ip","larry-smp.ca"));
                         case "journalmodo" -> choices=List.of("1","2","3","4","5");
                     }
+                    else if(n==3&&first.equals("ip")){String name=plugin.getConfig().getString("server-display.name","Larry SMP");choices=List.of(name.split(" ")[0]);}
                     else if(n==3&&first.equals("market")){
                         if(second.equals("increase"))choices=List.of("0","0.5","1","2","5","10","100");
                         else if(second.equals("move"))choices=SHOP.keySet();
