@@ -26,7 +26,6 @@ final class LarrySmpSpawn implements Listener {
     private boolean reserved,ready,dryVerified,checkingSite;
     private final Deque<int[]> candidates=new ArrayDeque<>();
     private final Deque<int[]> scanChunks=new ArrayDeque<>();
-    private boolean legacyScan;
     private int inspectedSites;
     private Generator design;
     private int column,placementChunk,placementIndex;
@@ -90,22 +89,13 @@ final class LarrySmpSpawn implements Listener {
                     plugin.getLogger().info("Village existant conservé (révision "+p.getProperty("revision")+") : "+ox+", "+oz);
                     return;
                 }
-                // An incomplete build is not silently restarted after a plugin replacement.
-                if(!plugin.getConfig().getBoolean("smp-spawn.resume-incomplete",false)){
-                    plugin.getLogger().warning("Village inachevé conservé sans modification. Pour reprendre volontairement : smp-spawn.resume-incomplete: true.");
-                    return;
-                }
-                if(!dryVerified){
-                    // Do not resume an old unverified site until its terrain has been checked.
-                    legacyScan=true;
-                    startScan();
-                    return;
-                }
-                persist(false);
-                beginBuild();
+                // Existing or interrupted terrain is never rebuilt automatically, even
+                // when an older configuration still enables resume/rebuild options.
+                plugin.getLogger().warning("Village existant inachevé conservé sans modification. Aucune reconstruction automatique.");
+                return;
             }else{
-                if(!plugin.allowNewVillage()&&!plugin.getConfig().getBoolean("smp-spawn.allow-new-on-existing-world",false)){
-                    plugin.getLogger().warning("Aucun fichier de spawn sur un serveur déjà initialisé : aucune génération automatique. Restaurer la réservation ou autoriser explicitement la création.");return;
+                if(!plugin.allowNewVillage()){
+                    plugin.getLogger().warning("Aucune réservation sur un serveur existant : aucun bloc modifié. Restaurer le fichier de réservation si nécessaire.");return;
                 }
                 prepareCandidates();
                 nextCandidate();
@@ -179,10 +169,6 @@ final class LarrySmpSpawn implements Listener {
     private void rejectSite(String why){
         checkingSite=false;scanChunks.clear();
         plugin.getLogger().info("Village : terrain refusé à "+ox+", "+oz+" : "+why);
-        if(legacyScan){
-            plugin.getLogger().severe("Ancienne zone réservée non validée. Aucune reprise automatique; conserver le monde et le fichier de réservation.");
-            return;
-        }
         Bukkit.getScheduler().runTaskLater(plugin,this::nextCandidate,1L);
     }
     private void scanNextChunk(){
@@ -190,10 +176,8 @@ final class LarrySmpSpawn implements Listener {
         if(playerNearSite()){rejectSite("joueur présent");return;}
         if(scanChunks.isEmpty()){
             try{
-                if(!legacyScan){
-                    int top=ground(ox,oz);
-                    base=Math.max(world.getMinHeight()+20,Math.min(world.getMaxHeight()-65,Math.max(77,top)));
-                }
+                int top=ground(ox,oz);
+                base=Math.max(world.getMinHeight()+20,Math.min(world.getMaxHeight()-65,Math.max(77,top)));
                 dryVerified=true;
                 persist(false);
                 reserved=true;checkingSite=false;
