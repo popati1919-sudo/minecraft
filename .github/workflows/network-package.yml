@@ -581,13 +581,13 @@ jobs:
           - Backend Paper lie a Velocity avec forwarding moderne et secret prive
 
           MISE A JOUR D UN RESEAU EXISTANT:
-          Extraire le nouveau ZIP ailleurs et arreter Lobby et SMP avec stop.
+          Extraire le nouveau ZIP ailleurs, arreter Lobby et SMP avec stop, puis fermer Velocity et les processus Java.
           Depuis le nouveau dossier, lancer dans PowerShell:
           .\MAJ-PLUGIN.ps1 -ReseauExistant "F:\LarrySMP-Network"
           Utiliser le chemin du reseau installe. Relancer START-NETWORK.bat de ce reseau.
           Les donnees SMP, comptes, bans et groupes restent dans leur dossier existant.
-          L'ancien monde Lobby/world et ses dimensions sont supprimés par la migration hors ligne.
-          Le Lobby utilise uniquement larry_auth_void.
+          La mise a jour remplace uniquement les deux JAR LarpersCoin, apres sauvegarde et verification SHA256 des donnees.
+          Aucun monde ni configuration n'est supprime ou remplace. Pour un ancien lobby, la migration du monde est une operation distincte.
 
           INSTALLATION:
           1. Installer Java 25.
