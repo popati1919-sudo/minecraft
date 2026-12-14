@@ -265,6 +265,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     @Override
     public void onDisable() {
+        if(travel!=null)travel.shutdown();
         if (features != null) features.shutdown();
         if (antiCheat != null) antiCheat.shutdown();
         if (webDashboard != null) webDashboard.shutdown();

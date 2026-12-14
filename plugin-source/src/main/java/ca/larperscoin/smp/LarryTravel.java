@@ -10,56 +10,88 @@ import org.bukkit.event.*;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.player.*;
 import org.bukkit.persistence.PersistentDataType;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
 
-/** Shared /bed and /spawn warmup. Does not intercept other commands. */
+/** PvP combat lock and shared /bed and /spawn warmup. */
 final class LarryTravel implements Listener {
     private final LarpersCoin plugin;
     private final NamespacedKey combatUntil;
     private final Map<UUID,UUID> pending=new HashMap<>();
+    private final Map<UUID,BossBar> bars=new HashMap<>();
     LarryTravel(LarpersCoin plugin){
         this.plugin=plugin;
         combatUntil=new NamespacedKey(plugin,"pvp_travel_until");
         Bukkit.getPluginManager().registerEvents(this,plugin);
         Bukkit.getScheduler().runTaskTimer(plugin,()->{
             if(plugin.getConfig().getBoolean("network.auth-only",false))return;
-            for(Player p:Bukkit.getOnlinePlayers()){
-                long left=seconds(p);
-                if(left>0&&plugin.authenticatedPlayer(p))
-                    p.sendActionBar(Component.text("Tu es en PvP : "+left+" s restantes",NamedTextColor.RED));
-            }
-        },20L,20L);
+            long now=System.currentTimeMillis();
+            for(Player p:Bukkit.getOnlinePlayers())updateBar(p,now);
+        },1L,2L);
     }
-    long seconds(Player p){
-        return CombatPolicy.secondsLeft(System.currentTimeMillis(),p.getPersistentDataContainer().getOrDefault(combatUntil,PersistentDataType.LONG,0L));
+    private boolean onSmp(){return !plugin.getConfig().getBoolean("network.auth-only",false);}
+    private long expires(Player p){
+        return p.getPersistentDataContainer().getOrDefault(combatUntil,PersistentDataType.LONG,0L);
     }
-    boolean inCombat(Player p){return seconds(p)>0;}
+    boolean inCombat(Player p){return onSmp()&&CombatPolicy.secondsLeft(System.currentTimeMillis(),expires(p))>0;}
+    private void removeBar(Player p){
+        BossBar bar=bars.remove(p.getUniqueId());
+        if(bar!=null)bar.removeAll();
+    }
+    private void clearCombat(Player p){
+        p.getPersistentDataContainer().remove(combatUntil);
+        removeBar(p);
+    }
+    private void updateBar(Player p,long now){
+        long until=expires(p);
+        if(p.isDead()||until<=now){
+            if(until!=0)clearCombat(p);else removeBar(p);
+            return;
+        }
+        BossBar bar=bars.computeIfAbsent(p.getUniqueId(),id->{
+            BossBar created=Bukkit.createBossBar("Tu es en PvP",BarColor.RED,BarStyle.SOLID);
+            created.addPlayer(p);return created;
+        });
+        bar.setProgress(CombatPolicy.progress(now,until));
+    }
     boolean blocked(Player p){
-        long left=seconds(p);
-        if(left==0)return false;
-        p.sendMessage(ChatColor.RED+"Tu es en PvP ! Attends "+left+" seconde(s) avant d'utiliser /bed ou /spawn.");
+        if(!inCombat(p))return false;
+        p.sendMessage(ChatColor.RED+"Tu es en PvP");
         return true;
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)
+    public void command(PlayerCommandPreprocessEvent event){
+        if(inCombat(event.getPlayer())){
+            event.setCancelled(true);
+            event.getPlayer().sendMessage(ChatColor.RED+"Tu es en PvP");
+        }
+    }
+    void shutdown(){
+        for(BossBar bar:bars.values())bar.removeAll();
+        bars.clear();pending.clear();
     }
     private boolean eligible(Player p){
         return plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&!plugin.getConfig().getBoolean("network.auth-only",false);
     }
     private void tag(Player p,long until){
         p.getPersistentDataContainer().set(combatUntil,PersistentDataType.LONG,until);
-        if(pending.remove(p.getUniqueId())!=null)
-            p.sendMessage(ChatColor.RED+"Téléportation annulée : tu es en PvP !");
-        p.sendActionBar(Component.text("Tu es en PvP : 20 s restantes",NamedTextColor.RED));
+        pending.remove(p.getUniqueId());
+        updateBar(p,System.currentTimeMillis());
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
-    public void pvp(EntityDamageByEntityEvent event){
-        if(plugin.getConfig().getBoolean("network.auth-only",false)||!(event.getEntity() instanceof Player victim)||event.getDamage()<=0)return;
+    public void pvp(EntityDamageEvent event){
+        if(!onSmp()||!(event.getEntity() instanceof Player victim)||event.getDamage()<=0||victim.isDead())return;
         Player attacker=null;
         if(event.getDamageSource().getCausingEntity() instanceof Player p)attacker=p;
-        else if(event.getDamager() instanceof Player p)attacker=p;
-        else if(event.getDamager() instanceof Projectile shot&&shot.getShooter() instanceof Player p)attacker=p;
+        else if(event instanceof EntityDamageByEntityEvent byEntity){
+            if(byEntity.getDamager() instanceof Player p)attacker=p;
+            else if(byEntity.getDamager() instanceof Projectile shot&&shot.getShooter() instanceof Player p)attacker=p;
+        }
         if(attacker==null||attacker.getUniqueId().equals(victim.getUniqueId()))return;
         long until=CombatPolicy.until(System.currentTimeMillis());
-        tag(attacker,until);tag(victim,until);
+        if(attacker.isOnline()&&!attacker.isDead())tag(attacker,until);
+        tag(victim,until);
     }
     boolean bed(Player p){
         // Use Minecraft's validated respawn destination; never create or move a bed.
@@ -103,6 +135,23 @@ final class LarryTravel implements Listener {
             if(pending.remove(e.getPlayer().getUniqueId())!=null)e.getPlayer().sendMessage("Téléportation annulée : déplacement.");
         }
     }
-    @EventHandler public void quit(PlayerQuitEvent e){pending.remove(e.getPlayer().getUniqueId());}
-    @EventHandler public void death(PlayerDeathEvent e){pending.remove(e.getEntity().getUniqueId());}
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void quit(PlayerQuitEvent e){
+        Player p=e.getPlayer();
+        pending.remove(p.getUniqueId());
+        boolean punish=inCombat(p)&&!p.isDead()&&!plugin.getServer().isStopping();
+        removeBar(p);
+        if(!punish)return;
+        // Normal Minecraft death: no manual inventory removal or duplicated item drops.
+        // Do this after normal quit handlers return outstanding trade items.
+        p.setHealth(0);
+        if(p.isDead()||p.getHealth()<=0)clearCombat(p);
+        p.saveData();
+        plugin.getLogger().info("Combat-log PvP : "+p.getName()+" sanctionné par une mort.");
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void death(PlayerDeathEvent e){
+        pending.remove(e.getEntity().getUniqueId());
+        clearCombat(e.getEntity());
+    }
 }

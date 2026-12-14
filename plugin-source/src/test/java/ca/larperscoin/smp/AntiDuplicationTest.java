@@ -73,6 +73,10 @@ public final class AntiDuplicationTest {
         check(CombatPolicy.secondsLeft(20999,combat)==1,"combat stays locked until exact expiration");
         check(CombatPolicy.secondsLeft(21000,combat)==0,"combat expires after twenty seconds");
         check(CombatPolicy.secondsLeft(15000,CombatPolicy.until(15000))==20,"new hit refreshes timer");
+        check(CombatPolicy.progress(1000,combat)==1.0,"boss bar starts full");
+        check(CombatPolicy.progress(11000,combat)==0.5,"boss bar half after ten seconds");
+        check(CombatPolicy.progress(21000,combat)==0.0,"boss bar empty at expiry");
+        check(CombatPolicy.progress(22000,combat)==0.0,"boss bar never negative");
         check(MarketPolicy.steps(0,511)==0,"no rapid repricing below threshold");
         check(MarketPolicy.steps(511,512)==1,"threshold immediately reached");
         check(MarketPolicy.steps(512,1536)==2,"additional blocks of 512 trigger");

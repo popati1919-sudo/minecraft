@@ -6,4 +6,5 @@ final class CombatPolicy {
     private CombatPolicy(){}
     static long until(long now){return now+LOCK_MILLIS;}
     static long secondsLeft(long now,long until){return Math.max(0,(Math.max(0,until-now)+999)/1000);}
+    static double progress(long now,long until){return Math.max(0,Math.min(1,(until-now)/(double)LOCK_MILLIS));}
 }
