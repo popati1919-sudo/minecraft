@@ -586,7 +586,9 @@ jobs:
           .\MAJ-PLUGIN.ps1 -ReseauExistant "F:\LarrySMP-Network"
           Utiliser le chemin du reseau installe. Relancer START-NETWORK.bat de ce reseau.
           Les donnees SMP, comptes, bans et groupes restent dans leur dossier existant.
-          La mise a jour remplace uniquement les deux JAR LarpersCoin, apres sauvegarde et verification SHA256 des donnees.
+          La mise a jour sauvegarde tout le reseau (Lobby, SMP, Velocity, mondes, plugins, cles et fichiers racine), sauf les anciennes sauvegardes completes.
+          Chaque fichier est verifie par SHA256 avant le remplacement des deux JAR LarpersCoin. Prevoir assez d'espace disque.
+          Le spawn existant et toutes les retouches manuelles sont conserves; un village inacheve n'est jamais reconstruit automatiquement.
           Aucun monde ni configuration n'est supprime ou remplace. Pour un ancien lobby, la migration du monde est une operation distincte.
 
           INSTALLATION:
