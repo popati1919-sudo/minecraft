@@ -77,6 +77,10 @@ public final class AntiDuplicationTest {
         check(CombatPolicy.progress(11000,combat)==0.5,"boss bar half after ten seconds");
         check(CombatPolicy.progress(21000,combat)==0.0,"boss bar empty at expiry");
         check(CombatPolicy.progress(22000,combat)==0.0,"boss bar never negative");
+        long travel=CombatPolicy.travelUntil(1000);
+        check(CombatPolicy.secondsLeft(1000,travel)==30,"travel cooldown starts at thirty seconds");
+        check(CombatPolicy.secondsLeft(30999,travel)==1,"travel cooldown remains until expiration");
+        check(CombatPolicy.secondsLeft(31000,travel)==0,"travel cooldown expires after thirty seconds");
         check(MarketPolicy.steps(0,511)==0,"no rapid repricing below threshold");
         check(MarketPolicy.steps(511,512)==1,"threshold immediately reached");
         check(MarketPolicy.steps(512,1536)==2,"additional blocks of 512 trigger");

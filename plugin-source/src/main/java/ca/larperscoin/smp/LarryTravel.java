@@ -17,12 +17,13 @@ import org.bukkit.boss.BossBar;
 /** PvP combat lock and shared /bed and /spawn warmup. */
 final class LarryTravel implements Listener {
     private final LarpersCoin plugin;
-    private final NamespacedKey combatUntil;
+    private final NamespacedKey combatUntil, travelCooldownUntil;
     private final Map<UUID,UUID> pending=new HashMap<>();
     private final Map<UUID,BossBar> bars=new HashMap<>();
     LarryTravel(LarpersCoin plugin){
         this.plugin=plugin;
         combatUntil=new NamespacedKey(plugin,"pvp_travel_until");
+        travelCooldownUntil=new NamespacedKey(plugin,"travel_cooldown_until");
         Bukkit.getPluginManager().registerEvents(this,plugin);
         Bukkit.getScheduler().runTaskTimer(plugin,()->{
             if(plugin.getConfig().getBoolean("network.auth-only",false))return;
@@ -71,6 +72,13 @@ final class LarryTravel implements Listener {
         for(BossBar bar:bars.values())bar.removeAll();
         bars.clear();pending.clear();
     }
+    private boolean coolingDown(Player p){
+        long until=p.getPersistentDataContainer().getOrDefault(travelCooldownUntil,PersistentDataType.LONG,0L);
+        long left=CombatPolicy.secondsLeft(System.currentTimeMillis(),until);
+        if(left==0)return false;
+        p.sendMessage(ChatColor.RED+"Attends "+left+" seconde(s) avant de réutiliser /bed ou /spawn.");
+        return true;
+    }
     private boolean eligible(Player p){
         return plugin.authenticatedPlayer(p)&&!p.isDead()&&p.getGameMode()==GameMode.SURVIVAL&&!plugin.getConfig().getBoolean("network.auth-only",false);
     }
@@ -101,6 +109,7 @@ final class LarryTravel implements Listener {
     boolean start(Player p,Supplier<Location> target,Predicate<Location> safe,String invalid){
         if(blocked(p))return true;
         if(!eligible(p)){p.sendMessage("Téléportation réservée au mode survie authentifié.");return true;}
+        if(coolingDown(p))return true;
         if(pending.containsKey(p.getUniqueId())){p.sendMessage("Téléportation déjà en cours.");return true;}
         Location destination=target.get();
         if(destination==null||!safe.test(destination)){p.sendMessage(invalid);return true;}
@@ -111,14 +120,18 @@ final class LarryTravel implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin,()->{
             if(!pending.remove(p.getUniqueId(),token))return;
             if(!eligible(p))return;
-            if(blocked(p))return;
+            if(blocked(p)||coolingDown(p))return;
             if(p.getWorld()!=start.getWorld()||p.getLocation().distanceSquared(start)>0.25){
                 p.sendMessage("Téléportation annulée : déplacement.");return;
             }
             Location fresh=target.get();
             if(fresh==null||!safe.test(fresh)||!p.teleport(fresh,PlayerTeleportEvent.TeleportCause.PLUGIN)){
                 p.sendMessage("Téléportation impossible : destination indisponible ou dangereuse.");
+                return;
             }
+            // Both commands share one saved cooldown, starting only after successful travel.
+            p.getPersistentDataContainer().set(travelCooldownUntil,PersistentDataType.LONG,CombatPolicy.travelUntil(System.currentTimeMillis()));
+            p.saveData();
         },100L);
         return true;
     }
