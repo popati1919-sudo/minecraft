@@ -778,7 +778,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     private List<String> adminGuidePages(){
         return List.of(
-            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/admin journalmodo [page] : visites\n/rank Alex : choisir son grade\n\nUtilise ces outils uniquement pour administrer.",
+            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/admin journalmodo [page] : visites\n/rank Alex : choisir son grade\n/setspawn : définir le point de spawn du SMP à ta position\n\nUtilise ces outils uniquement pour administrer.",
             "§2Journal modo§r\n\n/admin journalmodo\nAffiche le modo, le joueur rejoint, l’heure et la durée.\n\n/admin journalmodo 2 ouvre la page suivante.",
             "§2Éditeur boutique§r\n\n/admin market edit ouvre l’interface pour organiser les articles.",
             "§2Placement boutique§r\n\n/admin market move diamond 1 Minerais\n\nPosition 1 = premier article. 36 articles par page.",

@@ -609,6 +609,16 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                     }
                     return true;
                 }
+                case "setspawn" -> {
+                    if(!isLpcAdminSender(sender)){reply(sender,"Permission insuffisante.");return true;}
+                    Player player=requirePlayer(sender);
+                    if(player!=null){
+                        if(args.length!=0)reply(sender,"Usage : /setspawn");
+                        else if(smpSpawn==null)reply(sender,"Village désactivé.");
+                        else smpSpawn.setSpawn(player);
+                    }
+                    return true;
+                }
                 case "bed" -> {
                     Player player=requirePlayer(sender);
                     if(player!=null){if(args.length!=0)reply(sender,"Usage : /bed");else travel.bed(player);}

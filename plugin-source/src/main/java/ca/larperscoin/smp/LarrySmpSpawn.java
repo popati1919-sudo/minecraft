@@ -47,6 +47,7 @@ final class LarrySmpSpawn implements Listener {
     }
     private Path state(){return plugin.getDataFolder().toPath().resolve("smp-village-overworld.properties");}
     private Path worldState(){return world.getWorldFolder().toPath().resolve("larry-smp-village.properties");}
+    private Path manualState(){return world.getWorldFolder().toPath().resolve("larry-smp-manual-spawn.properties");}
     private Properties readState(Path path)throws java.io.IOException{
         Properties p=new Properties();try(var in=Files.newInputStream(path)){p.load(in);}return p;
     }
@@ -95,9 +96,16 @@ final class LarrySmpSpawn implements Listener {
                 // Existing or interrupted terrain is never rebuilt automatically, even
                 // when an older configuration still enables resume/rebuild options.
                 ready=true; // Usable via the current world spawn, not marked as a completed build.
-                plugin.getLogger().warning("Village inachevé conservé sans modification. /spawn utilise le point du monde; un administrateur peut le déplacer avec /setworldspawn.");
+                plugin.getLogger().warning("Village inachevé conservé sans modification. /spawn utilise le point du monde; un administrateur peut le déplacer avec /setspawn.");
                 return;
             }else{
+                if(Files.exists(manualState())){
+                    Properties manual=readState(manualState());
+                    if(!world.getUID().toString().equals(manual.getProperty("world")))throw new IllegalStateException("Point manuel associé à un autre monde.");
+                    ready=true;
+                    plugin.getLogger().info("Point de spawn manuel conservé sans reconstruction.");
+                    return;
+                }
                 if(!plugin.allowNewVillage()){
                     plugin.getLogger().warning("Aucune réservation sur un serveur existant : aucun bloc modifié. Restaurer le fichier de réservation si nécessaire.");return;
                 }
@@ -147,6 +155,7 @@ final class LarrySmpSpawn implements Listener {
         return world.getPlayers().stream().anyMatch(p->Math.abs((long)p.getLocation().getBlockX()-ox)<=SITE_RADIUS&&Math.abs((long)p.getLocation().getBlockZ()-oz)<=SITE_RADIUS);
     }
     private void nextCandidate(){
+        if(ready)return;
         checkingSite=false;
         while(!candidates.isEmpty()){
             int[] site=candidates.removeFirst();
@@ -383,7 +392,49 @@ final class LarrySmpSpawn implements Listener {
         block.setType(SPRUCE_SIGN,false);
         if(block.getState() instanceof Sign sign){for(int i=0;i<Math.min(4,lines.length);i++)sign.setLine(i,lines[i]);sign.update(true,false);}
     }
-    private Location villageLocation(){return world.getSpawnLocation().clone().add(0.5,0,0.5);}
+    private Location villageLocation(){
+        Location loc=world.getSpawnLocation();
+        loc.setX(loc.getBlockX()+0.5);
+        loc.setZ(loc.getBlockZ()+0.5);
+        return loc;
+    }
+    boolean setSpawn(Player p){
+        if(!plugin.isLpcAdmin(p)||!plugin.authenticatedPlayer(p)){p.sendMessage("Permission insuffisante.");return true;}
+        if(plugin.travel().blocked(p))return true;
+        if(world==null||p.getWorld()!=world){p.sendMessage("Place-toi dans le monde principal du SMP.");return true;}
+        if(checkingSite||buildTask!=null&&!buildTask.isCancelled()){
+            p.sendMessage("Construction du village en cours : attends sa fin avant de changer le spawn.");
+            return true;
+        }
+        if(!ready&&(Files.exists(state())||Files.exists(worldState()))){
+            p.sendMessage("Réservation du village indisponible : vérifie les fichiers du spawn avant de modifier le point.");
+            return true;
+        }
+        Location loc=p.getLocation();
+        loc.setX(loc.getBlockX()+0.5);loc.setY(loc.getBlockY());loc.setZ(loc.getBlockZ()+0.5);
+        if(!safeDestination(loc)){p.sendMessage("Point dangereux ou obstrué : place-toi sur un sol solide avec deux blocs libres.");return true;}
+        Location old=world.getSpawnLocation();
+        if(!world.setSpawnLocation(loc.getBlockX(),loc.getBlockY(),loc.getBlockZ(),loc.getYaw())){
+            p.sendMessage("Impossible de modifier le spawn.");return true;
+        }
+        try{
+            world.save();
+            if(!reserved){
+                Properties manual=new Properties();
+                manual.setProperty("world",world.getUID().toString());
+                writeState(manualState(),manual);
+            }
+            ready=true;candidates.clear();
+            p.sendMessage(ChatColor.GREEN+"Nouveau point de spawn enregistré : "+loc.getBlockX()+", "+loc.getBlockY()+", "+loc.getBlockZ()+".");
+            plugin.getLogger().info("Spawn manuel défini par "+p.getName()+" à "+loc.getBlockX()+", "+loc.getBlockY()+", "+loc.getBlockZ());
+        }catch(Exception ex){
+            world.setSpawnLocation(old.getBlockX(),old.getBlockY(),old.getBlockZ(),old.getYaw());
+            try{world.save();}catch(RuntimeException restore){plugin.getLogger().severe("Restauration du point de spawn impossible : "+restore.getMessage());}
+            plugin.getLogger().severe("Sauvegarde du spawn manuel impossible : "+ex.getMessage());
+            p.sendMessage("Sauvegarde du point impossible. Vérifie la console.");
+        }
+        return true;
+    }
     private boolean safeDestination(Location loc){
         if(loc.getWorld()!=world||!world.getWorldBorder().isInside(loc)||loc.getBlockY()<=world.getMinHeight()||loc.getBlockY()+1>=world.getMaxHeight())return false;
         Block feet=loc.getBlock(),head=feet.getRelative(org.bukkit.block.BlockFace.UP),floor=feet.getRelative(org.bukkit.block.BlockFace.DOWN);
@@ -406,7 +457,7 @@ final class LarrySmpSpawn implements Listener {
         if(plugin.travel().blocked(p))return true;
         if(!ready){p.sendMessage("Le village est en construction ou indisponible.");return true;}
         return plugin.travel().start(p,this::villageLocation,this::safeDestination,
-            "Point de spawn dangereux ou obstrué. Demande à un administrateur de le déplacer avec /setworldspawn.");
+            "Point de spawn dangereux ou obstrué. Demande à un administrateur de le déplacer avec /setspawn.");
     }
     @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent e){
         Player p=e.getPlayer();

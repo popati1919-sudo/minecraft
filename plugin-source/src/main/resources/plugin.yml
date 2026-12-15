@@ -13,6 +13,10 @@ commands:
   spawn:
     description: Rejoindre le village Larry SMP
     usage: /spawn
+  setspawn:
+    description: Définir le point de spawn du SMP à sa position
+    usage: /setspawn
+    permission: larpers.admin
   bed:
     description: Retourner à son lit ou point de réapparition
     usage: /bed
