@@ -797,7 +797,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private void showPlayerGuide(CommandSender sender){
         List<String> pages=List.of(
             "§2Larry SMP§r\n\n/helps : ce guide\n/register <mdp> : créer ton compte\n/login <mdp> : connexion\n\nAu lobby, utilise la boussole pour rejoindre le SMP.\n/help : commandes disponibles sur ce serveur.",
-            "§2Téléportation§r\n\n/spawn : village\n/bed : ton lit ou point de réapparition\n\nNe bouge pas pendant 5 secondes. /bed et /spawn partagent un délai de 30 secondes après chaque téléportation réussie. Pendant 20 secondes après un coup PvP, toutes les commandes sont bloquées. Se déconnecter pendant ce délai entraîne la mort.",
+            "§2Téléportation§r\n\n/spawn : village\n/bed : ton lit de réapparition valide\n\nNe bouge pas pendant 5 secondes. /bed et /spawn partagent un délai de 30 secondes après chaque téléportation réussie. Pendant 20 secondes après un coup PvP, toutes les commandes sont bloquées. Se déconnecter pendant ce délai entraîne la mort.",
             "§2Argent§r\n\n/balance, /bal ou /money : ton solde\n/pay <joueur> <montant> : payer\n/history : tes opérations\n/baltop : fortunes\n/top : classements",
             "§2Boutique§r\n\n/shop : parcourir\n/shop search <mot>\n/shop buy <objet> [quantité]\n/shop sell [quantité] : vendre en main\n/sell : menu de vente\n/sell all : tout vendre avec confirmation",
             "§2Quantités du shop§r\n\nChoisis un article, puis 1, 16, 64 ou Remplir l’inventaire. Vérifie la quantité et le prix total avant de cliquer.",

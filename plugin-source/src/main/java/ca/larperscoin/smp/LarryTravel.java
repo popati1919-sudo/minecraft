@@ -101,10 +101,17 @@ final class LarryTravel implements Listener {
         if(attacker.isOnline()&&!attacker.isDead())tag(attacker,until);
         tag(victim,until);
     }
+    private Location validBedDestination(Player p){
+        // Inspect the recorded respawn block, not the adjacent safe landing position.
+        Location recorded=p.getRespawnLocation(false);
+        if(recorded==null||recorded.getWorld()==null)return null;
+        if(!(recorded.getBlock().getBlockData() instanceof org.bukkit.block.data.type.Bed))return null;
+        // Let Paper validate the actual bed and resolve a safe landing position.
+        return p.getRespawnLocation(true);
+    }
     boolean bed(Player p){
-        // Use Minecraft's validated respawn destination; never create or move a bed.
-        return start(p,p::getRespawnLocation,loc->loc!=null&&loc.getWorld()!=null&&loc.getWorld().getWorldBorder().isInside(loc),
-            "Tu n'as pas de lit ou de point de réapparition valide. Dors dans un lit.");
+        return start(p,()->validBedDestination(p),loc->loc!=null&&loc.getWorld()!=null&&loc.getWorld().getWorldBorder().isInside(loc),
+            "Tu n'as pas de lit valide. Enregistre ton point de réapparition dans un lit.");
     }
     boolean start(Player p,Supplier<Location> target,Predicate<Location> safe,String invalid){
         if(blocked(p))return true;
