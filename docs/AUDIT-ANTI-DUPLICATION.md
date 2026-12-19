@@ -81,3 +81,18 @@ Le test exécutable contrôle les opérations monétaires, 10 000 échanges de s
 4. Examiner les journaux et archives avant toute correction manuelle. Une transaction incohérente peut déconnecter le joueur pour empêcher un écrasement d'inventaire.
 5. Ne pas considérer les duplications vanilla, les interactions avec des plugins tiers, les pannes disque ou tous les arbitrages du jeu comme définitivement éliminés par ces tests.
 
+
+## D21 — Destruction d'une boîte de Shulker dans la lave
+
+Comportement natif Java depuis 1.17 (snapshot 20w51a) : quand une boîte de Shulker sous forme d'objet est détruite, son contenu tombe en objets. Conserver le comportement natif Paper 26.3 : ne pas ajouter de gestionnaire qui recrée les objets, ce qui risquerait de doubler les drops. Les objets sensibles à la lave peuvent brûler ; les objets intrinsèquement résistants au feu suivent leurs règles vanilla. Le plugin Larry ne doit ni protéger artificiellement la boîte ni dupliquer son contenu.
+
+Test de non-régression à effectuer dans une copie du SMP, avec des objets de test uniquement :
+
+- Vérifier une boîte vide, une boîte de couleur et une boîte contenant plusieurs objets, dont un objet résistant au feu.
+- Vérifier que la boîte détruite ne reste pas récupérable et que son contenu n'est libéré qu'une fois ; compter les objets résistants récupérés, qui ne doivent pas excéder le nombre initial.
+- Vérifier que les objets ordinaires restent soumis aux dégâts de lave et qu'une boîte récupérée avant destruction conserve son contenu.
+- Répéter avec les clients Java, Bedrock et Education, sans modifier la version Paper ou les passerelles réseau.
+
+Statut : comportement natif documenté ; test en jeu non exécuté. Aucun nouveau drop personnalisé ni changement de monde, d'inventaire ou de configuration.
+
+Référence : https://minecraft.wiki/w/Shulker_Box#History
