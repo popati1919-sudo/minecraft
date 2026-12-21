@@ -1,0 +1,38 @@
+name: Education 26.4 - experimental port
+on:
+  push:
+    branches: [experimental-26.4]
+    paths:
+      - 'education-26.4/**'
+      - '.github/workflows/education-26.4-experimental.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.ref_name == 'experimental-26.4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [floodgate, native]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            27
+      - name: Build or report merge conflicts
+        run: bash education-26.4/build.sh ${{ matrix.mode }}
+      - name: Archive experimental results (not a production release)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: education-26.4-${{ matrix.mode }}
+          path: education-26.4/results/${{ matrix.mode }}/
+          if-no-files-found: warn
