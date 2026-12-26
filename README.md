@@ -28,6 +28,11 @@ Dans GitHub, ouvre **Actions** puis **Package reseau complet Larry SMP (Velocity
 
 Le pack est un déploiement initial: accepte l'EULA toi-même, configure la redirection des ports du routeur et teste une connexion Java premium, Java non premium et Bedrock avant l'ouverture publique.
 
+## Tests automatisés avec VitaminMCP
+
+Le package réseau installe VitaminMCP 3.2.3 sur le backend SMP (`SMP/plugins/VitaminMCP.jar`) pour permettre à un agent MCP compatible d'inspecter Paper 26.3. Sur Paper 26.3, les outils d'inspection, les commandes, les logs et les événements sont disponibles; les bots de test ne peuvent pas encore rejoindre cette version de Minecraft.
+
+Pour connecter Codex depuis le PC qui exécute l'agent, voir [docs/VITAMINMCP.md](docs/VITAMINMCP.md). Cette étape configure le client MCP local et doit être faite sur le PC de l'utilisateur.
 ## Compilation automatique
 Onglet **Actions** → workflow **Build Larry SMP**. L'artefact s'appelle `LarrySMP-Paper-26.3`.
 
