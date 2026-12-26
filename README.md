@@ -126,7 +126,7 @@ Les détections Speed, Fly, Reach et X-Ray suspect ajoutent des alertes et des �
 ## Compatibilité Java et anti-triche (1.0.8)
 
 Les ZIP générés installent automatiquement:
-- **ViaVersion 5.12.2** et **ViaBackwards 5.12.2** sur Lobby et SMP (et sur le serveur autonome), pour permettre aux clients Java de différentes versions prises en charge de rejoindre le serveur Paper 26.4.1.
+- **ViaVersion 5.13.2** et **ViaBackwards 5.13.2** sur Lobby et SMP (et sur le serveur autonome), pour permettre aux clients Java de différentes versions prises en charge de rejoindre le serveur Paper 26.4.1.
 - **GrimAC** sur le SMP (et sur le serveur autonome). GrimAC est compatible Paper et fournit les contrôles de mouvement, combat et paquets. Grim exempte les joueurs EduGeyser/EduFloodgate de ses contrôles; les joueurs Bedrock ne doivent donc pas être jugés sur les mêmes détections Java.
 - Le fichier `plugins/GrimAC/punishments.yml` est préinstallé avec uniquement `[alert]` et `[log]`: **aucun kick ou ban automatique** n'est configuré. Les alertes doivent être vérifiées par un membre du staff avant toute sanction.
 
