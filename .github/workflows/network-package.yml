@@ -69,13 +69,6 @@ jobs:
           cp "$plugin_jar" "$ROOT/SMP/plugins/LarpersCoin.jar"
           cp "$plugin_jar" "$ROOT/Lobby/plugins/LarpersCoin.jar"
 
-          # VitaminMCP 3.2.3: inspection MCP sur le backend SMP uniquement.
-          # SHA-256 epingle pour eviter de charger un artefact inattendu.
-          vitaminmcp_url="https://github.com/Backas03/VitaminMCP/releases/download/3.2.3/VitaminMCP.jar"
-          curl --retry 3 -fL "$vitaminmcp_url" -o "$ROOT/SMP/plugins/VitaminMCP.jar"
-          echo "8d3d687d50cb89adda0cbd421d08e5c0f1ba29e1b66cafe9b5c971dea50beddc  $ROOT/SMP/plugins/VitaminMCP.jar" | sha256sum -c -
-          test -s "$ROOT/SMP/plugins/VitaminMCP.jar"
-
           # EduGeyser + EduFloodgate: Minecraft Education et Bedrock via Velocity.
           edugeyser_meta="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduGeyser/releases/tags/v2.28.0-edu)"
           edugeyser_url="$(echo "$edugeyser_meta" | jq -r '.assets[] | select(.name == "EduGeyser-Velocity.jar") | .browser_download_url' | head -n 1)"
