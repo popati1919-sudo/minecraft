@@ -36,15 +36,15 @@ jobs:
         working-directory: plugin-source
         run: gradle --no-daemon clean build
 
-      - name: Préparer le serveur Paper 26.3 et LuckPerms
+      - name: Préparer le serveur Paper 26.4.1 et LuckPerms
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p package/LarrySMP-Server-Ready/plugins
-          PAPER_VERSION="26.3"
-          PAPER_META="$(curl -fsSL -H 'User-Agent: LarpersCoin-Server-Packager/1.0 (github.com/popati1919-sudo/minecraft)' "https://fill.papermc.io/v3/projects/paper/versions/${PAPER_VERSION}/builds?channel=STABLE&limit=1")"
+          PAPER_VERSION="26.4.1"
+          PAPER_META="$(curl -fsSL -H 'User-Agent: LarpersCoin-Server-Packager/1.0 (github.com/popati1919-sudo/minecraft)' "https://fill.papermc.io/v3/projects/paper/versions/${PAPER_VERSION}/builds?channel=BETA&limit=1")"
           PAPER_URL="$(echo "$PAPER_META" | jq -r '.[0].downloads["server:default"].url // empty')"
           test -n "$PAPER_URL"
           curl -fL "$PAPER_URL" -o package/LarrySMP-Server-Ready/paper.jar
@@ -67,9 +67,9 @@ jobs:
           test -s package/LarrySMP-Server-Ready/plugins/EduGeyser-Spigot.jar
           test -s package/LarrySMP-Server-Ready/plugins/edufloodgate-spigot.jar
 
-          curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.12.2/ViaVersion-5.12.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
-          curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.2/ViaBackwards-5.12.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
-          GRIM_META="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%5D')"
+          curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
+          curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
+          GRIM_META="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.4%22%5D&loaders=%5B%22paper%22%5D')"
           GRIM_URL="$(echo "$GRIM_META" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
           test -n "$GRIM_URL"
           curl -fL "$GRIM_URL" -o package/LarrySMP-Server-Ready/plugins/GrimAC.jar
@@ -93,7 +93,7 @@ jobs:
                 - "Simulation"
                 - "GroundSpoof"
                 - "Timer"
-                # TimerLimit désactivé: faux positifs répétitifs observés sur Paper 26.3.
+                # TimerLimit désactivé: faux positifs répétitifs observés sur Paper 26.4.1.
                 - "NoFall"
                 - "Knockback"
                 - "Explosion"
@@ -261,7 +261,7 @@ jobs:
           cat > "$ROOT/START-SERVER.bat" <<'EOF'
           @echo off
           cd /d "%~dp0"
-          title Larry SMP - Paper 26.3
+          title Larry SMP - Paper 26.4.1
           where java >nul 2>nul
           if errorlevel 1 (
             echo Java 25 est requis. Installe un JDK 25 puis relance.
@@ -343,10 +343,10 @@ jobs:
           pause
           EOF
           cat > "$ROOT/LISEZ-MOI.txt" <<'EOF'
-          LARRY SMP - SERVEUR PAPER 26.3
+          LARRY SMP - SERVEUR PAPER 26.4.1
           =====================================
           Inclus:
-          - Paper 26.3
+          - Paper 26.4.1
           - Java 25 requis
           - Plugin LarpersCoin compile depuis le depot
           - LuckPerms (gestion Admin/Moderateur)
@@ -390,12 +390,12 @@ jobs:
           Fais une sauvegarde du dossier world et des fichiers plugins avant chaque mise a jour.
           EOF
 
-      - name: Installer WorldEdit et WorldGuard compatibles Paper 26.3
+      - name: Installer WorldEdit et WorldGuard compatibles Paper 26.4.1
         shell: bash
         run: |
           set -euo pipefail
           for project in worldedit worldguard; do
-            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
+            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%2226.4%22%5D&loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
             url="$(echo "$meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
             test -n "$url" || { echo "Aucune version compatible de $project"; exit 1; }
             curl --retry 3 -fL "$url" -o "package/LarrySMP-Server-Ready/plugins/$project.jar"

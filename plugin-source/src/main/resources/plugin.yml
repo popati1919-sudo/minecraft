@@ -1,8 +1,8 @@
 name: LarpersCoin
-version: 1.0.9
+version: 1.1.0
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
-api-version: '26.3'
+api-version: '26.4'
 author: Larry SMP
 description: "Plugin Larry SMP: économie, clans, quêtes, hôtel des ventes, modération et anti-triche."
 softdepend: [floodgate, GrimAC, LuckPerms]

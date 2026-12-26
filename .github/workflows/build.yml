@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Compile Paper plugin
+    name: Compile Paper 26.4.1 plugin
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -40,7 +40,7 @@ jobs:
       - name: Upload plugin JAR
         uses: actions/upload-artifact@v4
         with:
-          name: LarrySMP-Paper-26.3
+          name: LarrySMP-Paper-26.4.1
           path: plugin-source/build/libs/LarpersCoin-*.jar
           if-no-files-found: error
           retention-days: 30
