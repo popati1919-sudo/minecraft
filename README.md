@@ -1,9 +1,9 @@
-# Larry SMP SMP 26.3
+# Larry SMP SMP 26.4.1
 
 Plugin Paper pour le serveur **Larry SMP SMP**, avec monnaie Larry et systèmes communautaires. Le dépôt contient le code source, les ressources, le script Windows et le workflow GitHub Actions.
 
 ## Cible
-- Minecraft Java avec Paper 26.3 / Java 25.
+- Minecraft Java avec Paper 26.4.1 (build bêta) / Java 25.
 - Compatibilité Bedrock et Education empaquetée avec **EduGeyser + EduFloodgate**.
 - Connexion Java premium vérifiée par Mojang/Microsoft; Bedrock via Floodgate, sans AuthMe.
 - Gradle 9.2.1.
@@ -29,7 +29,7 @@ Dans GitHub, ouvre **Actions** puis **Package reseau complet Larry SMP (Velocity
 Le pack est un déploiement initial: accepte l'EULA toi-même, configure la redirection des ports du routeur et teste une connexion Java premium, Java non premium et Bedrock avant l'ouverture publique.
 
 ## Compilation automatique
-Onglet **Actions** → workflow **Build Larry SMP**. L'artefact s'appelle `LarrySMP-Paper-26.3`.
+Onglet **Actions** → workflow **Build Larry SMP**. L'artefact s'appelle `LarrySMP-Paper-26.4.1`.
 
 ## Commandes incluses
 
@@ -93,7 +93,7 @@ Onglet **Actions** → workflow **Build Larry SMP**. L'artefact s'appelle `Larry
 Les soldes sont dans `plugins/LarpersCoin/data.yml`; clans, quêtes, coffre partagé et hôtel des ventes sont dans `plugins/LarpersCoin/features.yml`.
 
 ## État et limites à connaître
-Ce dépôt reste en développement et ne doit pas encore être considéré comme prêt pour la production. Les échanges, quêtes, niveaux/rôles de clans et hôtel des ventes ont une première implémentation côté code, mais les tests automatisés et les essais sur un vrai serveur Paper 26.3 ne sont pas encore confirmés. Les menus Larry utilisent une bordure commune et des recherches par chat compatibles avec Bedrock. Le menu primes et la recherche AH sont ajoutés dans la version 1.0.2. La version 1.0.3 ajoute le menu de loterie administrable et les préfixes de rang dans le chat et le tab. EduGeyser/EduFloodgate sont empaquetés automatiquement; les connexions Bedrock et hors-ligne doivent encore être testées sur le serveur réel.
+Ce dépôt reste en développement et ne doit pas encore être considéré comme prêt pour la production. Les échanges, quêtes, niveaux/rôles de clans et hôtel des ventes ont une première implémentation côté code, mais les tests automatisés et les essais sur un vrai serveur Paper 26.4.1 ne sont pas encore confirmés. Les menus Larry utilisent une bordure commune et des recherches par chat compatibles avec Bedrock. Le menu primes et la recherche AH sont ajoutés dans la version 1.0.2. La version 1.0.3 ajoute le menu de loterie administrable et les préfixes de rang dans le chat et le tab. EduGeyser/EduFloodgate sont empaquetés automatiquement; les connexions Bedrock et hors-ligne doivent encore être testées sur le serveur réel.
 
 Consulter [docs/STATUS.md](docs/STATUS.md) pour le suivi des fonctions, [docs/CONFIGURATION.md](docs/CONFIGURATION.md) pour les permissions et [CHANGELOG.txt](CHANGELOG.txt) pour les changements de la version 1.0.0.
 
@@ -126,7 +126,7 @@ Les détections Speed, Fly, Reach et X-Ray suspect ajoutent des alertes et des �
 ## Compatibilité Java et anti-triche (1.0.8)
 
 Les ZIP générés installent automatiquement:
-- **ViaVersion 5.12.2** et **ViaBackwards 5.12.2** sur Lobby et SMP (et sur le serveur autonome), pour permettre aux clients Java de différentes versions prises en charge de rejoindre le serveur Paper 26.3.
+- **ViaVersion 5.13.2** et **ViaBackwards 5.13.2** sur Lobby et SMP (et sur le serveur autonome), pour permettre aux clients Java de différentes versions prises en charge de rejoindre le serveur Paper 26.4.1.
 - **GrimAC** sur le SMP (et sur le serveur autonome). GrimAC est compatible Paper et fournit les contrôles de mouvement, combat et paquets. Grim exempte les joueurs EduGeyser/EduFloodgate de ses contrôles; les joueurs Bedrock ne doivent donc pas être jugés sur les mêmes détections Java.
 - Le fichier `plugins/GrimAC/punishments.yml` est préinstallé avec uniquement `[alert]` et `[log]`: **aucun kick ou ban automatique** n'est configuré. Les alertes doivent être vérifiées par un membre du staff avant toute sanction.
 
@@ -148,3 +148,13 @@ Le réseau utilise **EduGeyser + EduFloodgate** sur Velocity. Le paquet autonome
 - Vérifie que la version installée de Minecraft Education figure dans les versions prises en charge par EduGeyser.
 
 Documentation: [EduGeyser](https://edugeyser.org/) · [Méthodes de connexion](https://edugeyser.org/wiki/geyser/education/connection-methods/) · [EduFloodgate](https://edugeyser.org/wiki/geyser/education/edufloodgate/).
+
+
+## Mise à niveau Minecraft Java 26.4.1
+
+- Paper cible **26.4.1**, canal bêta PaperMC; le workflow récupère le dernier build bêta disponible.
+- API de compilation Paper: `26.4.1.build.+`; Java 25.
+- ViaVersion et ViaBackwards: **5.13.2**, installés sur Velocity et les serveurs Paper pour la traduction des protocoles.
+- PlaceholderAPI, GrimAC et WorldEdit/WorldGuard sont récupérés depuis leurs métadonnées de versions compatibles **26.4**.
+- **Exception Education:** EduGeyser reste sur son protocole Java 26.3 et EduFloodgate sur la version correspondante tant que leur fork n'annonce pas Java 26.4.1. Les traducteurs sont aussi installés sur Velocity pour gérer ce protocole ancien. La connexion Education doit être validée en test réel; elle n'est pas annoncée comme certifiée.
+- Paper 26.4.1 est en bêta: sauvegarde les mondes et les données des plugins avant tout remplacement du serveur en production.

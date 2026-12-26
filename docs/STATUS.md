@@ -1,4 +1,4 @@
-# État du projet Larry SMP SMP 26.3
+# État du projet Larry SMP SMP 26.4.1
 
 Dernière mise à jour: 2026-11-13 — version 1.0.4.
 
@@ -26,7 +26,7 @@ Dernière mise à jour: 2026-11-13 — version 1.0.4.
 - [x] Écriture atomique de data.yml et features.yml: fichier temporaire, flush disque et remplacement atomique avec repli si le système de fichiers ne le permet pas.
 - [ ] Journal transactionnel commun aux deux fichiers: les écritures individuelles sont protégées, mais une coupure entre deux fichiers distincts peut encore interrompre une opération inter-systèmes.
 - [ ] Calibrage anti-triche sur serveur réel avec joueurs à latence variable: vérifier les faux positifs avant d'activer les sanctions automatiques en production.
-- [ ] Essais fonctionnels en serveur Paper 26.3 réel: le build CI compile et produit le JAR, mais aucune session de jeu réelle n'a été exécutée ici.
+- [ ] Essais fonctionnels en serveur Paper 26.4.1 réel: le build CI doit compiler contre l’API Paper 26.4.1 et produire le JAR, mais aucune session de jeu réelle n'a été exécutée ici.
 - [ ] Validation Java/Bedrock via Geyser + Floodgate sur serveur dédié (requiert un serveur réel et des clients de test).
 - [ ] Validation de connexion Java premium et Bedrock Floodgate sur serveur réel.
 
