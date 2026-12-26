@@ -67,8 +67,9 @@ jobs:
           test -s package/LarrySMP-Server-Ready/plugins/EduGeyser-Spigot.jar
           test -s package/LarrySMP-Server-Ready/plugins/edufloodgate-spigot.jar
 
-          curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.12.2/ViaVersion-5.12.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
-          curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.2/ViaBackwards-5.12.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
+          # ViaVersion + ViaBackwards 5.13.2 (clients Minecraft 26.4.1).
+          curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
+          curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
           GRIM_META="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%5D')"
           GRIM_URL="$(echo "$GRIM_META" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
           test -n "$GRIM_URL"
