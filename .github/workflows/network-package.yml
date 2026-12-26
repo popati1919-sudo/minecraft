@@ -98,10 +98,11 @@ jobs:
           test -s "$ROOT/Lobby/plugins/PlaceholderAPI.jar"
           test -s "$ROOT/SMP/plugins/PlaceholderAPI.jar"
 
-          # Compatibilite Java multi-version sur les deux backends Paper.
-          for SERVER in Lobby SMP; do
-            curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.12.2/ViaVersion-5.12.2.jar" -o "$ROOT/$SERVER/plugins/ViaVersion.jar"
-            curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.2/ViaBackwards-5.12.2.jar" -o "$ROOT/$SERVER/plugins/ViaBackwards.jar"
+          # ViaVersion + ViaBackwards 5.13.2 : compatibilite des clients 26.4.1.
+          # Installer sur Velocity et sur chaque backend Paper (Lobby + SMP).
+          for SERVER in Velocity Lobby SMP; do
+            curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o "$ROOT/$SERVER/plugins/ViaVersion.jar"
+            curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar" -o "$ROOT/$SERVER/plugins/ViaBackwards.jar"
             test -s "$ROOT/$SERVER/plugins/ViaVersion.jar"
             test -s "$ROOT/$SERVER/plugins/ViaBackwards.jar"
           done
