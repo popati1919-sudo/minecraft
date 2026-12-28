@@ -70,8 +70,8 @@ jobs:
           # ViaVersion + ViaBackwards 5.13.2 (clients Minecraft 26.4.1).
           curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
           curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
-          GRIM_META="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%5D')"
-          GRIM_URL="$(echo "$GRIM_META" | jq -r '[.[] | select(.version_type == "release" and any(.game_versions[]; . == "26.4.1" or . == "26.4" or . == "26.4.x")) | .files[] | select(.primary == true) | .url][0] // empty')"
+          GRIM_META="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D')"
+          GRIM_URL="$(echo "$GRIM_META" | jq -r '[.[] | select(any(.game_versions[]; . == "26.4.1" or . == "26.4" or . == "26.4.x")) | .files[] | select(.primary == true) | .url][0] // empty')"
           test -n "$GRIM_URL"
           curl -fL "$GRIM_URL" -o package/LarrySMP-Server-Ready/plugins/GrimAC.jar
           test -s package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
