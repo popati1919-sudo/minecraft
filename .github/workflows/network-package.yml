@@ -19,6 +19,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Valider la syntaxe du configurateur Bedrock/Education
+        shell: pwsh
+        run: |
+          $path = "plugin-source/tools/CONFIGURER-EDU-BEDROCK.ps1"
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error ("{0}:{1}: {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message) }
+            exit 1
+          }
+          Write-Host "Syntaxe PowerShell valide : $path"
+
       - name: Installer Java 25
         uses: actions/setup-java@v4
         with:
