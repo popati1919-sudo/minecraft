@@ -73,7 +73,7 @@ function Set-YamlScalar {
     }
     else {
         $newLine = (' ' * $expectedIndent) + $Key + ': ' + $Value
-        if ([string]::IsNullOrEmpty($Section)) { $lines.Add($newLine) } else { $lines.Insert($end, $newLine) }
+        if ([string]::IsNullOrEmpty($Section)) { if ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -ne '') { $lines.Add('') }; $lines.Add($newLine) } else { $lines.Insert($end, $newLine) }
     }
     return [string]::Join($newline, $lines.ToArray())
 }
