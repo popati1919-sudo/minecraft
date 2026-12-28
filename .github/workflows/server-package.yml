@@ -86,16 +86,14 @@ jobs:
           # ViaVersion + ViaBackwards 5.13.2 (clients Minecraft 26.4.1).
           curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
           curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
-          GRIM_META="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%5D')"
-          candidate="$(echo "$GRIM_META" | jq -ce '[.[] | select(.version_type == "release") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.game_versions | index("26.4.1") != null), (.game_versions | index("26.4") != null), .date_published]) | last')"
-          echo "grim $(echo "$candidate" | jq -r .version_number)" >> package/LarrySMP-Server-Ready/COMPATIBILITE.txt
-          if ! echo "$candidate" | jq -e '.game_versions | index("26.4.1") != null' >/dev/null; then
-            echo "::warning::grim à tester sur Paper 26.4.1"
-            echo "grim - compatibilité 26.4.1 non déclarée, test requis avant utilisation" >> package/LarrySMP-Server-Ready/COMPATIBILITE.txt
-          fi
-          GRIM_URL="$(echo "$candidate" | jq -er '.files[] | select(.primary and (.filename | endswith(".jar"))) | .url')"
-          test -n "$GRIM_URL"
-          curl -fL "$GRIM_URL" -o package/LarrySMP-Server-Ready/plugins/GrimAC.jar
+          # Refuser la 2.3.74 : son PacketEvents ne démarre pas sur Paper 26.4.1.
+          grim_meta="$(curl --retry 3 -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%2C%22spigot%22%2C%22bukkit%22%5D')"
+          candidate="$(echo "$grim_meta" | jq -ce '[.[] | select(.game_versions | index("26.4.1")) | select(.version_number != "2.3.74") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.version_type=="release"),(.version_type=="beta"),.date_published]) | last')" || { echo "::error::Aucun GrimAC Bukkit déclaré pour 26.4.1"; exit 1; }
+          echo "GrimAC $(echo "$candidate" | jq -r '.version_number+" ("+.version_type+")"')" | tee -a package/LarrySMP-Server-Ready/COMPATIBILITE.txt
+          grim_file="$(echo "$candidate" | jq -ce '[.files[] | select(.primary and (.filename | endswith(".jar")))] | first')"
+          curl --retry 3 -fsSL "$(echo "$grim_file" | jq -er '.url')" -o package/LarrySMP-Server-Ready/plugins/GrimAC.jar
+          echo "$(echo "$grim_file" | jq -er '.hashes.sha512')  package/LarrySMP-Server-Ready/plugins/GrimAC.jar" | sha512sum -c -
+          unzip -tq package/LarrySMP-Server-Ready/plugins/GrimAC.jar
           test -s package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
           mkdir -p package/LarrySMP-Server-Ready/plugins/ViaVersion
           printf '%s\n' 'fix-1_21-placement-rotation: false' > package/LarrySMP-Server-Ready/plugins/ViaVersion/config.yml

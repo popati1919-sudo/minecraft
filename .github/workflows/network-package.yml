@@ -82,6 +82,9 @@ jobs:
           lp_url="$(echo "$lp_meta" | jq -r '.downloads.bukkit // empty')"
           test -n "$lp_url"
           curl -fL "$lp_url" -o "$ROOT/SMP/plugins/LuckPerms.jar"
+          unzip -tq "$ROOT/SMP/plugins/LuckPerms.jar"
+          cp "$ROOT/SMP/plugins/LuckPerms.jar" "$ROOT/Lobby/plugins/LuckPerms.jar"
+          cmp "$ROOT/Lobby/plugins/LuckPerms.jar" "$ROOT/SMP/plugins/LuckPerms.jar"
 
           plugin_jar="$(find plugin-source/build/libs -maxdepth 1 -type f -name 'LarpersCoin-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"
           test -n "$plugin_jar"
@@ -133,16 +136,14 @@ jobs:
           done
 
           # GrimAC sur le SMP uniquement; version publiée correspondant a Paper 26.4.1.
-          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%5D')"
-          candidate="$(echo "$grim_meta" | jq -ce '[.[] | select(.version_type == "release") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.game_versions | index("26.4.1") != null), (.game_versions | index("26.4") != null), .date_published]) | last')"
-          echo "grim $(echo "$candidate" | jq -r .version_number)" >> package/LarrySMP-Network/COMPATIBILITE.txt
-          if ! echo "$candidate" | jq -e '.game_versions | index("26.4.1") != null' >/dev/null; then
-            echo "::warning::grim à tester sur Paper 26.4.1"
-            echo "grim - compatibilité 26.4.1 non déclarée, test requis avant utilisation" >> package/LarrySMP-Network/COMPATIBILITE.txt
-          fi
-          grim_url="$(echo "$candidate" | jq -er '.files[] | select(.primary and (.filename | endswith(".jar"))) | .url')"
-          test -n "$grim_url"
-          curl -fL "$grim_url" -o "$ROOT/SMP/plugins/GrimAC.jar"
+          # Refuser la 2.3.74 : son PacketEvents ne démarre pas sur Paper 26.4.1.
+          grim_meta="$(curl --retry 3 -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%2C%22spigot%22%2C%22bukkit%22%5D')"
+          candidate="$(echo "$grim_meta" | jq -ce '[.[] | select(.game_versions | index("26.4.1")) | select(.version_number != "2.3.74") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.version_type=="release"),(.version_type=="beta"),.date_published]) | last')" || { echo "::error::Aucun GrimAC Bukkit déclaré pour 26.4.1"; exit 1; }
+          echo "GrimAC $(echo "$candidate" | jq -r '.version_number+" ("+.version_type+")"')" | tee -a package/LarrySMP-Network/COMPATIBILITE.txt
+          grim_file="$(echo "$candidate" | jq -ce '[.files[] | select(.primary and (.filename | endswith(".jar")))] | first')"
+          curl --retry 3 -fsSL "$(echo "$grim_file" | jq -er '.url')" -o package/LarrySMP-Network/SMP/plugins/GrimAC.jar
+          echo "$(echo "$grim_file" | jq -er '.hashes.sha512')  package/LarrySMP-Network/SMP/plugins/GrimAC.jar" | sha512sum -c -
+          unzip -tq package/LarrySMP-Network/SMP/plugins/GrimAC.jar
           test -s "$ROOT/SMP/plugins/GrimAC.jar"
           mkdir -p "$ROOT/SMP/plugins/GrimAC"
           cat > "$ROOT/SMP/plugins/GrimAC/config.yml" <<'EOF'
@@ -584,7 +585,7 @@ jobs:
           =============================
           Contenu:
           - Velocity proxy: port public Java 25565
-          - Lobby Paper separe: 127.0.0.1:25566 (authentification /register et /login + boussole pour rejoindre le SMP)
+          - Lobby Paper separe: 127.0.0.1:25566 (LuckPerms + authentification /register et /login + boussole pour rejoindre le SMP)
           - SMP Paper separe: 127.0.0.1:25567 (plugin LarpersCoin + LuckPerms)
           - EduGeyser + EduFloodgate sur Velocity, EduFloodgate sur Lobby et SMP
           - Authentification des joueurs geree par LarpersCoin; Floodgate identifie les joueurs Bedrock
@@ -665,6 +666,14 @@ jobs:
           grep -Fx 'online-mode = false' package/LarrySMP-Network/Velocity/velocity.toml
           grep -Fx 'server-ip=127.0.0.1' package/LarrySMP-Network/SMP/server.properties
 
+      - name: Correctif pour les réseaux existants
+        uses: actions/upload-artifact@v4
+        with:
+          name: Larry-Correctif-Lobby-Grim
+          path: |
+            package/LarrySMP-Network/Lobby/plugins/LuckPerms.jar
+            package/LarrySMP-Network/SMP/plugins/GrimAC.jar
+          if-no-files-found: error
       - name: Creer le ZIP reseau
         run: |
           test "$(find package -iname '*.bat' | wc -l)" -eq 4
