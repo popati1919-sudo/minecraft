@@ -10,9 +10,18 @@ if not exist "%~dp0REDEMARRER-SERVEUR.ps1" (
 )
 choice /c 1230 /n /m "1. Redemarrer Lobby    2. Redemarrer SMP    3. Redemarrer Velocity    0. Quitter "
 if errorlevel 4 exit /b 0
-if errorlevel 3 set "SERVER=Velocity"& goto run
-if errorlevel 2 set "SERVER=SMP"& goto run
-if errorlevel 1 set "SERVER=Lobby"& goto run
+if errorlevel 3 (
+  set "SERVER=Velocity"
+  goto run
+)
+if errorlevel 2 (
+  set "SERVER=SMP"
+  goto run
+)
+if errorlevel 1 (
+  set "SERVER=Lobby"
+  goto run
+)
 
 :run
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server %SERVER%
