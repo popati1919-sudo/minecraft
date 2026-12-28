@@ -551,6 +551,67 @@ jobs:
           pause
           EOF
 
+          # Les 4 lanceurs historiques sont conserves comme portes d'entree principales.
+          # Ils reutilisent les scripts du nouveau reseau et ne demarrent jamais un second Velocity.
+          cat > "$ROOT/start.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          call "%~dp0START-NETWORK.bat"
+          exit /b %errorlevel%
+          EOF
+
+          cat > "$ROOT/restart.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          call "%~dp0REDEMARRER.bat"
+          exit /b %errorlevel%
+          EOF
+
+          cat > "$ROOT/configure.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          title Larry SMP - Configuration
+          echo.
+          echo ===== CONFIGURATION LARRY SMP =====
+          echo 1. Initialiser le proxy Velocity unique (premier lancement)
+          echo 2. Configurer Bedrock et Minecraft Education
+          echo 0. Quitter
+          echo.
+          choice /c 120 /n /m "Choisis une option : "
+          if errorlevel 3 exit /b 0
+          if errorlevel 2 (
+            call "%~dp0CONFIGURER-BEDROCK.bat"
+            exit /b %errorlevel%
+          )
+          call "%~dp0DEMARRER-VELOCITY-INITIAL.bat"
+          exit /b %errorlevel%
+          EOF
+
+          cat > "$ROOT/gestion.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          title Larry SMP - Gestion
+          echo.
+          echo ===== GESTION LARRY SMP =====
+          echo 1. Afficher les commandes LuckPerms
+          echo 2. Ouvrir les ports du pare-feu Windows (administrateur)
+          echo 0. Quitter
+          echo.
+          choice /c 120 /n /m "Choisis une option : "
+          if errorlevel 3 exit /b 0
+          if errorlevel 2 (
+            call "%~dp0OUVRIR-PORTS-WINDOWS.bat"
+            exit /b %errorlevel%
+          )
+          call "%~dp0CONFIGURER-LES-GROUPES.bat"
+          exit /b %errorlevel%
+          EOF
+
+          # Verifier que les quatre lanceurs historiques sont bien presents dans le package.
+          for launcher in start.bat restart.bat configure.bat gestion.bat; do
+            test -s "$ROOT/$launcher" || { echo "Lanceur manquant: $launcher"; exit 1; }
+          done
+
           cat > "$ROOT/LISEZ-MOI.txt" <<'EOF'
           LARRY SMP - RESEAU COMPLET
           =============================
