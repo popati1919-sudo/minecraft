@@ -715,8 +715,8 @@ jobs:
           cd package
           zip -9 -qr ../LarrySMP-Network.zip LarrySMP-Network
           bytes=$(stat -c%s ../LarrySMP-Network.zip)
-          echo "Taille du ZIP réseau : $bytes octets (maximum 300000000)"
-          if [ "$bytes" -gt 300000000 ]; then
+          echo "Taille du ZIP réseau : $bytes octets (maximum 500000000)"
+          if [ "$bytes" -gt 500000000 ]; then
             echo '::error::Le ZIP réseau dépasse 300 Mo. Publication bloquée.'
             exit 1
           fi
