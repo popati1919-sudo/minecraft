@@ -14,7 +14,7 @@ import java.util.function.Consumer;
 
 /** Shared admission queue: Lobby requests, SMP reserves places and checks actual staff roles. */
 final class NetworkQueue implements Listener {
-    private static final long REQUEST_TTL=20_000L, GRANT_TTL=10_000L;
+    private static final long REQUEST_TTL=60_000L, GRANT_TTL=60_000L;
     private int capacity() { return Math.min(100, Bukkit.getMaxPlayers()); }
     private final JavaPlugin plugin;
     private final Path directory;
@@ -35,6 +35,7 @@ final class NetworkQueue implements Listener {
     private record Role(boolean priority,long expires){}
     NetworkQueue(JavaPlugin plugin,Path directory,boolean lobby,Predicate<Player> authenticated,Consumer<Player> transfer){
         this.plugin=plugin;this.directory=directory;this.lobby=lobby;this.authenticated=authenticated;this.transfer=transfer;
+        plugin.getLogger().info("File réseau " + (lobby ? "Lobby" : "SMP") + " : " + directory.toAbsolutePath().normalize());
         Bukkit.getPluginManager().registerEvents(this,plugin);
         Bukkit.getScheduler().runTaskTimer(plugin,()->{try{
             Files.createDirectories(directory);
@@ -183,7 +184,11 @@ final class NetworkQueue implements Listener {
     @EventHandler(priority=EventPriority.HIGHEST)
     public void preLogin(AsyncPlayerPreLoginEvent e){
         if(lobby||e.getLoginResult()!=AsyncPlayerPreLoginEvent.Result.ALLOWED)return;
-        if(grant(e.getUniqueId(),System.currentTimeMillis())==null)e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,"Passe par la file d'attente du Lobby Larry SMP.");
+        if(grant(e.getUniqueId(),System.currentTimeMillis())==null) {
+            plugin.getLogger().warning("Connexion SMP refusée : aucune réservation active pour " + e.getUniqueId()
+                    + " dans " + directory.toAbsolutePath().normalize());
+            e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,"Passe par la file d'attente du Lobby Larry SMP.");
+        }
     }
     @EventHandler(priority=EventPriority.HIGHEST)
     public void fullCheck(io.papermc.paper.event.player.PlayerServerFullCheckEvent e){
