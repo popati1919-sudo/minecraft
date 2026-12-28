@@ -397,6 +397,8 @@ jobs:
           if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
           java -XshowSettings:properties -version 2>&1 | findstr /r /c:"java.specification.version = 25$" >nul
           if errorlevel 1 (echo Selectionne Java 25 dans le PATH puis relance ce fichier.& pause & exit /b 1)
+          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0VERIFIER-PORTS-RESEAU.ps1"
+          if errorlevel 1 (pause & exit /b 1)
           for %%S in (Lobby SMP) do (
             findstr /i /c:"eula=true" "%%S\eula.txt" >nul
             if errorlevel 1 (
@@ -486,6 +488,8 @@ jobs:
           where java >nul 2>nul
           if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
           if not exist "velocity.jar" (echo velocity.jar introuvable.& pause & exit /b 1)
+          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\VERIFIER-PORTS-RESEAU.ps1"
+          if errorlevel 1 (pause & exit /b 1)
           echo Premier lancement: attends que Velocity genere les fichiers de Geyser et Floodgate.
           echo Quand Velocity est pret, tape CTRL+C dans cette fenetre pour l'arreter.
           java -Xms512M -Xmx1G -jar velocity.jar
@@ -493,6 +497,7 @@ jobs:
           EOF
 
           cp plugin-source/tools/CONFIGURER-EDU-BEDROCK.ps1 "$ROOT/"
+          cp plugin-source/tools/VERIFIER-PORTS-RESEAU.ps1 "$ROOT/"
           cat > "$ROOT/CONFIGURER-BEDROCK.bat" <<'EOF'
           @echo off
           powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CONFIGURER-EDU-BEDROCK.ps1"
@@ -550,7 +555,9 @@ jobs:
           LARRY SMP - RESEAU COMPLET
           =============================
           Contenu:
-          - Velocity proxy: port public Java 25565
+          - Un seul proxy Velocity principal: port public Java TCP 25565
+          - EduGeyser/EduFloodgate sont installes sur CE proxy; Bedrock utilise UDP 19132 (et TCP 19132 si active par la configuration)
+          - Le dossier Bedrock-Velocity secondaire n'est pas utilise et ne doit pas etre demarre: il provoquerait un conflit sur 19132
           - Lobby Paper separe: 127.0.0.1:25566 (authentification /register et /login + boussole pour rejoindre le SMP)
           - SMP Paper separe: 127.0.0.1:25567 (plugin LarpersCoin + LuckPerms)
           - EduGeyser + EduFloodgate sur Velocity, EduFloodgate sur Lobby et SMP
@@ -574,8 +581,9 @@ jobs:
           INSTALLATION:
           1. Installer Java 25.
           2. Lire https://aka.ms/MinecraftEULA et accepter l'EULA dans Lobby/eula.txt et SMP/eula.txt.
-          3. Lancer DEMARRER-VELOCITY-INITIAL.bat une seule fois; attendre la generation des fichiers, puis arreter Velocity avec CTRL+C.
-          4. Lancer CONFIGURER-RESEAU.bat (ou CONFIGURER-BEDROCK.bat): partage de la cle et activation des donnees Floodgate vers les backends.
+          3. Ne lance PAS le vieux dossier Bedrock-Velocity. Un seul proxy existe dans cette architecture.
+          4. Lancer DEMARRER-VELOCITY-INITIAL.bat une seule fois; attendre la generation des fichiers, puis arreter Velocity avec CTRL+C.
+          5. Lancer CONFIGURER-RESEAU.bat (ou CONFIGURER-BEDROCK.bat): partage de la cle et activation des donnees Floodgate vers les backends.
           5. Verifier que les ports TCP et UDP 19132 sont accessibles; Education: identifiant de connexion imprime par EduGeyser au demarrage.
           6. Lancer START-NETWORK.bat: il demarre Lobby, SMP, puis Velocity.
           7. Lancer OUVRIR-PORTS-WINDOWS.bat en administrateur; rediriger TCP 25565 et TCP+UDP 19132 sur le routeur.
