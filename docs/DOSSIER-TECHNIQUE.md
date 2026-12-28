@@ -1,5 +1,7 @@
 # Larry SMP · Dossier technique
 
+**Migration 26.4.1** — Les réglages ci-dessous ciblent la nouvelle version. Les liens de l’inventaire conservent la révision de référence avant migration.
+
 Relevé du 28 décembre 2026 sur [main à la révision ecfa9e1](https://github.com/popati1919-sudo/minecraft/tree/ecfa9e1fc2b8035e421fb4e12008b63ef1707202). Les 62 fichiers inventoriés précèdent cet ajout. Les réglages décrivent les packs générés. Aucun accès à la machine de jeu, aux journaux de démarrage ni aux données des joueurs.
 
 [Plugins](#plugins) · [Exploitation](#exploitation) · [Fichiers](#fichiers) · [Configurations](#configurations) · [Commandes et permissions](#commandes-et-permissions)
@@ -10,8 +12,8 @@ Le pack réseau reçoit Java sur Velocity TCP 25565. Le proxy essaie d’abord L
 
 | Sujet | Ce que prépare le dépôt | Contrôle sur une copie privée |
 |---|---|---|
-| Identité Java | Le README annonce une vérification premium. Le modèle Velocity fixe `online-mode = false`. Le Lobby gère /register et /login et mémorise les IP. Le SMP fait confiance à l’authentification en amont. | Vérifier que le passage au SMP exige une session valide. Comparer les UUID et inventaires avant tout changement de mode. |
-| Versions | Java 25, API Paper 26.3.build.+ et Paper stable 26.3. Les commentaires de Via ciblent les clients 26.4.1. | Relever les builds réels. Tester chaque client 26.3, 26.4 et 26.4.1 séparément. |
+| Identité Java | Le modèle Velocity fixe `online-mode = false`. Le Lobby gère /register et /login et mémorise les IP. Le SMP fait confiance à l’authentification en amont. | Vérifier que le passage au SMP exige une session valide. Comparer les UUID et inventaires avant tout changement de mode. |
+| Versions | Java 25, API Paper 26.4.1.build.+ et Paper 26.4.1 stable ou bêta. Les commentaires de Via ciblent les clients 26.4.1. | Relever les builds réels. Tester chaque client 26.3, 26.4 et 26.4.1 séparément. |
 | Accueil | Boussole vers smp et authentification dans le Lobby. | Vérifier le monde vide, la position d’arrivée sans chute, les NPC, le PvP désactivé et le retour au Lobby. |
 | Capacité | Lobby 500, SMP 100, affichage Velocity 100. NetworkQueue plafonne à 100. | Simuler la saturation en préproduction, vérifier l’ordre, les départs et la priorité du personnel. |
 | Rangs | Le script de groupes affiche notamment admin et moderator. | Comparer les permissions effectives aux quatre rôles souhaités OWNER, ADMIN, MOD et JOUEUR. Vérifier /modo help, /freeze, /vanish, /mute, /banip, /listban et le refus de /ram au joueur. |
@@ -31,8 +33,8 @@ Le pack réseau reçoit Java sur Velocity TCP 25565. Le proxy essaie d’abord L
 | ViaVersion | Les trois | 5.13.2, adaptation des protocoles récents |
 | ViaBackwards | Les trois | 5.13.2, clients plus anciens |
 | LuckPerms | SMP | Téléchargement Bukkit dynamique, groupes et permissions |
-| PlaceholderAPI | Lobby et SMP | Sélection Modrinth pour Paper 26.3, variables |
-| GrimAC | SMP | Sélection Modrinth pour Paper 26.3, détections |
+| PlaceholderAPI | Lobby et SMP | Sélection Modrinth pour Paper 26.4.1, variables |
+| GrimAC | SMP | Sélection Modrinth pour Paper 26.4.1, détections |
 | WorldEdit | SMP | Sélection Modrinth, édition de terrain |
 | WorldGuard | SMP | Sélection Modrinth, règles de région |
 
@@ -642,7 +644,7 @@ name: LarpersCoin
 version: 1.0.9
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
-api-version: '26.3'
+api-version: '26.4.1'
 author: Larry SMP
 description: "Plugin Larry SMP: économie, clans, quêtes, hôtel des ventes, modération et anti-triche."
 softdepend: [floodgate, GrimAC, LuckPerms]
