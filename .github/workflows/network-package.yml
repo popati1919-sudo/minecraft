@@ -2,7 +2,7 @@ name: Package reseau complet Larry SMP (Velocity + Lobby + SMP)
 
 on:
   push:
-    branches: [main, "migration/paper-26.4.1"]
+    branches: [main, "migration/paper-26.4.1", larry-corrections]
     paths:
       - "assets/server-icon.png"
       - ".github/workflows/network-package.yml"
