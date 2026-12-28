@@ -396,8 +396,8 @@ jobs:
         run: |
           set -euo pipefail
           for project in worldedit worldguard; do
-            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%2226.4.x%22%5D&loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
-            url="$(echo "$meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
+            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
+            url="$(echo "$meta" | jq -r '[.[] | select(any(.game_versions[]; . == "26.4.1" or . == "26.4" or . == "26.4.x")) | .files[] | select(.primary == true) | .url][0] // empty')"
             test -n "$url" || { echo "Aucune version compatible de $project"; exit 1; }
             curl --retry 3 -fL "$url" -o "package/LarrySMP-Server-Ready/plugins/$project.jar"
             unzip -tq "package/LarrySMP-Server-Ready/plugins/$project.jar"
