@@ -24,7 +24,7 @@ if (!(Test-Path -LiteralPath $proxyPlugins -PathType Container)) { throw "Dossie
 $geyserCandidates = @()
 Get-ChildItem -LiteralPath $proxyPlugins -Filter 'config.yml' -File -Recurse | Where-Object { $_.FullName -match '(?i)(geyser|edugeyser)' } | ForEach-Object {
     $body = [IO.File]::ReadAllText($_.FullName)
-    if ([regex]::IsMatch($body, '(?m)^bedrock\s*:')) { $geyserCandidates += [pscustomobject]@{ Path=$_.FullName; Body=$body } }
+    if ([regex]::IsMatch($body.TrimStart([char]0xFEFF), '(?m)^bedrock\s*:')) { $geyserCandidates += [pscustomobject]@{ Path=$_.FullName; Body=$body } }
 }
 if ($geyserCandidates.Count -ne 1) { throw "Configuration Geyser absente ou ambigue dans Velocity/plugins : $($geyserCandidates.Count) candidat(s)." }
 $geyserPath = $geyserCandidates[0].Path
@@ -36,21 +36,21 @@ $newline = if ($geyserBody.Contains("`r`n")) { "`r`n" } else { "`n" }
 $geyserLines = [regex]::Split($geyserBody, "`r`n|`n|`r")
 $bedrockIndexes = @()
 for ($i=0; $i -lt $geyserLines.Length; $i++) {
-    if ($geyserLines[$i] -match '^bedrock[ `t]*:[ `t]*(?:#.*)?$') { $bedrockIndexes += $i }
+    if ($geyserLines[$i] -match '^bedrock[ \t]*:[ \t]*(?:#.*)?$') { $bedrockIndexes += $i }
 }
 if ($bedrockIndexes.Count -ne 1) { throw "Section bedrock absente ou ambigue dans la configuration Geyser." }
 $sectionStart = $bedrockIndexes[0] + 1
 $sectionEnd = $geyserLines.Length
 for ($i=$sectionStart; $i -lt $geyserLines.Length; $i++) {
-    if ($geyserLines[$i] -match '^[^ `t#][^:]*:[ `t]*(?:#.*)?$') { $sectionEnd = $i; break }
+    if ($geyserLines[$i] -match '^[^ \t#][^:]*:[ \t]*(?:#.*)?$') { $sectionEnd = $i; break }
 }
 $portIndexes = @()
 for ($i=$sectionStart; $i -lt $sectionEnd; $i++) {
-    if ($geyserLines[$i] -match '^([ `t]+port[ `t]*:[ `t]*)[^\r\n]*$') { $portIndexes += $i }
+    if ($geyserLines[$i] -match '^([ \t]+port[ \t]*:[ \t]*)[^\r\n]*$') { $portIndexes += $i }
 }
 if ($portIndexes.Count -ne 1) { throw "bedrock.port absent ou ambigu dans la configuration Geyser." }
 $portLine = $geyserLines[$portIndexes[0]]
-$portIndent = [regex]::Match($portLine, '^([ `t]+port[ `t]*:[ `t]*)').Groups[1].Value
+$portIndent = [regex]::Match($portLine, '^([ \t]+port[ \t]*:[ \t]*)').Groups[1].Value
 $geyserLines[$portIndexes[0]] = $portIndent + '19132'
 $nextGeyser = [string]::Join($newline, $geyserLines)
 $authRegex = '(?m)^([ \t]*auth-type[ \t]*:[ \t]*)[^\r\n]*'
