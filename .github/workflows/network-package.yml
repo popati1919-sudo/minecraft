@@ -45,7 +45,7 @@ jobs:
           mkdir -p "$ROOT/Velocity/plugins" "$ROOT/Lobby/plugins" "$ROOT/SMP/plugins"
           for SERVER in Velocity Lobby SMP; do cp assets/server-icon.png "$ROOT/$SERVER/server-icon.png"; done
 
-          paper_meta="$(curl -fsSL -H 'User-Agent: LarrySMP-Packager/1.0' "https://fill.papermc.io/v3/projects/paper/versions/26.3/builds?channel=STABLE&limit=1")"
+          paper_meta="$(curl -fsSL -H 'User-Agent: LarrySMP-Packager/1.0' "https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds?channel=BETA&limit=1")"
           paper_url="$(echo "$paper_meta" | jq -r '.[0].downloads["server:default"].url // empty')"
           test -n "$paper_url"
           curl -fL "$paper_url" -o "$ROOT/Lobby/paper.jar"
@@ -59,10 +59,15 @@ jobs:
           test -n "$velocity_url"
           curl -fL "$velocity_url" -o "$ROOT/Velocity/velocity.jar"
 
+          # Geyser officiel sur l'unique proxy Velocity : Java + Bedrock 26.4.1.
+          curl --retry 3 -fL "https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/velocity" -o "$ROOT/Velocity/plugins/Geyser-Velocity.jar"
+          test -s "$ROOT/Velocity/plugins/Geyser-Velocity.jar"
+
           lp_meta="$(curl -fsSL https://metadata.luckperms.net/data/downloads)"
           lp_url="$(echo "$lp_meta" | jq -r '.downloads.bukkit // empty')"
           test -n "$lp_url"
           curl -fL "$lp_url" -o "$ROOT/SMP/plugins/LuckPerms.jar"
+          cp "$ROOT/SMP/plugins/LuckPerms.jar" "$ROOT/Lobby/plugins/LuckPerms.jar"
 
           plugin_jar="$(find plugin-source/build/libs -maxdepth 1 -type f -name 'LarpersCoin-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"
           test -n "$plugin_jar"
@@ -88,7 +93,7 @@ jobs:
           test -s "$ROOT/Lobby/plugins/edufloodgate-paper.jar"
           test -s "$ROOT/SMP/plugins/edufloodgate-paper.jar"
 
-          papi_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/placeholderapi/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%5D')"
+          papi_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/placeholderapi/version?game_versions=%5B%2226.4%22%5D&loaders=%5B%22paper%22%5D')"
           papi_url="$(echo "$papi_meta" | jq -r '[.[] | .files[] | select(.primary == true) | .url][0] // empty')"
           test -n "$papi_url"
           curl -fL "$papi_url" -o "$ROOT/Lobby/plugins/PlaceholderAPI.jar"
@@ -98,7 +103,7 @@ jobs:
           test -s "$ROOT/Lobby/plugins/PlaceholderAPI.jar"
           test -s "$ROOT/SMP/plugins/PlaceholderAPI.jar"
 
-          # ViaVersion + ViaBackwards 5.13.2 : compatibilite des clients 26.4.1.
+          # ViaVersion + ViaBackwards 5.13.2 : compatibilite 26.4.1 (prise en charge confirmee).
           # Installer sur Velocity et sur chaque backend Paper (Lobby + SMP).
           for SERVER in Velocity Lobby SMP; do
             curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o "$ROOT/$SERVER/plugins/ViaVersion.jar"
@@ -107,8 +112,8 @@ jobs:
             test -s "$ROOT/$SERVER/plugins/ViaBackwards.jar"
           done
 
-          # GrimAC sur le SMP uniquement; build Paper stable correspondant a Paper 26.3.
-          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%5D')"
+          # GrimAC sur le SMP uniquement; build compatible avec Paper 26.4.1.
+          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.4%22%5D&loaders=%5B%22paper%22%5D')"
           grim_url="$(echo "$grim_meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
           test -n "$grim_url"
           curl -fL "$grim_url" -o "$ROOT/SMP/plugins/GrimAC.jar"
@@ -130,7 +135,7 @@ jobs:
                 - "Simulation"
                 - "GroundSpoof"
                 - "Timer"
-                # TimerLimit désactivé: faux positifs répétitifs observés sur Paper 26.3.
+                # TimerLimit désactivé: faux positifs répétitifs observés sur Paper 26.4.1.
                 - "NoFall"
                 - "Knockback"
                 - "Explosion"
@@ -390,129 +395,132 @@ jobs:
             port: 8765
           EOF
 
-          cat > "$ROOT/START-NETWORK.bat" <<'EOF'
-          @echo off
-          cd /d "%~dp0"
-          where java >nul 2>nul
-          if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
-          java -XshowSettings:properties -version 2>&1 | findstr /r /c:"java.specification.version = 25$" >nul
-          if errorlevel 1 (echo Selectionne Java 25 dans le PATH puis relance ce fichier.& pause & exit /b 1)
-          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0VERIFIER-PORTS-RESEAU.ps1"
-          if errorlevel 1 (pause & exit /b 1)
-          for %%S in (Lobby SMP) do (
-            findstr /i /c:"eula=true" "%%S\eula.txt" >nul
-            if errorlevel 1 (
-              echo Accepte l'EULA dans %%S\eula.txt avant le demarrage.
-              pause
-              exit /b 1
-            )
-          )
-          start "Larry Lobby" cmd /k "cd /d ""%~dp0Lobby"" && java -Dlarpers.server=Lobby -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
-          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25566); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
-          if errorlevel 1 (echo Lobby ne repond pas sur 25566. Consulte Lobby\logs\latest.log.& pause & exit /b 1)
-          start "Larry SMP" cmd /k "cd /d ""%~dp0SMP"" && java -Dlarpers.server=SMP -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
-          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25567); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
-          if errorlevel 1 (echo SMP ne repond pas sur 25567. Consulte SMP\logs\latest.log.& pause & exit /b 1)
-          start "Larry Velocity" cmd /k "cd /d ""%~dp0Velocity"" && java -Xms512M -Xmx1G -jar velocity.jar"
-          echo Reseau demarre. Les joueurs se connectent sur le port Java 25565.
-          echo Bedrock: port UDP 19132 apres configuration Geyser.
-          pause
-          EOF
-
-          # Redemarrage individuel et arret propre par la console du serveur.
+          # Quatre lanceurs racine seulement.
           cat > "$ROOT/REDEMARRER-SERVEUR.ps1" <<'EOF'
           param([Parameter(Mandatory=$true)][ValidateSet("Lobby","SMP")][string]$Server)
           $ErrorActionPreference = "Stop"
           $root = Split-Path -Parent $MyInvocation.MyCommand.Path
           $serverDir = Join-Path $root $Server
           $eula = Join-Path $serverDir "eula.txt"
-          if (-not (Test-Path (Join-Path $serverDir "paper.jar")) -or -not (Test-Path $eula) -or -not (Select-String -Path $eula -Pattern "eula=true" -Quiet)) { Write-Host "Fichier Paper ou EULA manquant pour $Server."; exit 1 }
+          if (-not (Test-Path (Join-Path $serverDir "paper.jar")) -or -not (Test-Path $eula) -or -not (Select-String -Path $eula -Pattern "eula=true" -Quiet)) { Write-Host "Paper ou EULA manquant pour $Server."; exit 1 }
           $marker = "-Dlarpers.server=$Server"
           $running = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^javaw?\.exe$" -and $_.CommandLine -and $_.CommandLine.Contains($marker) })
           if ($running.Count -gt 1) { Write-Host "Plusieurs processus $Server detectes; annulation."; exit 1 }
           if ($running.Count -eq 1) {
             $shell = New-Object -ComObject WScript.Shell
-            if (-not $shell.AppActivate("Larry $Server")) { Write-Host "Console Larry $Server introuvable. Garde sa fenetre ouverte et reessaie."; exit 1 }
+            if (-not $shell.AppActivate("Larry $Server")) { Write-Host "Console Larry $Server introuvable."; exit 1 }
             Start-Sleep -Milliseconds 500
             $shell.SendKeys("stop{ENTER}")
-            Write-Host "Arret propre demande; attente maximale de 120 secondes..."
             $pidToWait = [int]$running[0].ProcessId
             $deadline = (Get-Date).AddSeconds(120)
             do { Start-Sleep -Seconds 2; $stillRunning = Get-Process -Id $pidToWait -ErrorAction SilentlyContinue } while ($stillRunning -and (Get-Date) -lt $deadline)
-            if ($stillRunning) { Write-Host "Arret non confirme. Aucun redemarrage force."; exit 1 }
-          } else { Write-Host "$Server est deja arrete; demarrage..." }
-          if ($Server -eq "Lobby") { $javaArgs = "-Dlarpers.server=Lobby -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui" }
-          else { $javaArgs = "-Dlarpers.server=SMP -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui" }
+            if ($stillRunning) { Write-Host "Arret non confirme; aucun redemarrage force."; exit 1 }
+          }
+          $javaArgs = "-Dlarpers.server=$Server -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
           Start-Process -FilePath $env:ComSpec -WorkingDirectory $serverDir -ArgumentList @("/k", "title Larry $Server && java $javaArgs")
-          Write-Host "$Server relance. Velocity et l’autre serveur restent actifs."
+          Write-Host "$Server relance. Velocity et l'autre serveur restent actifs."
           EOF
 
-          cat > "$ROOT/REDEMARRER.bat" <<'EOF'
+          cat > "$ROOT/start.bat" <<'EOF'
           @echo off
           cd /d "%~dp0"
-          title Larry SMP - Redemarrage
-          echo.
-          echo ===== REDEMARRER UN SERVEUR =====
-          echo 1. Lobby
-          echo 2. SMP
-          echo 0. Quitter
-          echo.
-          choice /c 120 /n /m "Choisis le serveur a redemarrer : "
+          where java >nul 2>nul
+          if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
+          java -XshowSettings:properties -version 2>&1 | findstr /r /c:"java.specification.version = 25$" >nul
+          if errorlevel 1 (echo Java 25 doit etre selectionne dans PATH.& pause & exit /b 1)
+          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0VERIFIER-PORTS-RESEAU.ps1"
+          if errorlevel 1 (pause & exit /b 1)
+          for %%S in (Lobby SMP) do (
+            findstr /i /c:"eula=true" "%%S\eula.txt" >nul
+            if errorlevel 1 (echo EULA manquante pour %%S.& pause & exit /b 1)
+          )
+          start "Larry Lobby" cmd /k "cd /d ""%~dp0Lobby"" && java -Dlarpers.server=Lobby -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
+          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25566); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
+          if errorlevel 1 (echo Lobby ne repond pas sur 25566.& pause & exit /b 1)
+          start "Larry SMP" cmd /k "cd /d ""%~dp0SMP"" && java -Dlarpers.server=SMP -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
+          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25567); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
+          if errorlevel 1 (echo SMP ne repond pas sur 25567.& pause & exit /b 1)
+          start "Larry Velocity" cmd /k "cd /d ""%~dp0Velocity"" && java -Xms512M -Xmx1G -jar velocity.jar"
+          echo Reseau demarre. Java TCP 25565, Bedrock UDP 19132.
+          pause
+          EOF
+
+          cat > "$ROOT/restart.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          choice /c 120 /n /m "1. Redemarrer Lobby    2. Redemarrer SMP    0. Quitter "
           if errorlevel 3 exit /b 0
           if errorlevel 2 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server SMP
           if errorlevel 1 if not errorlevel 2 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server Lobby
           pause
           EOF
 
-                    cat > "$ROOT/REDEMARRER-LOBBY.bat" <<'EOF'
+          cat > "$ROOT/configure.bat" <<'EOF'
           @echo off
           cd /d "%~dp0"
+          choice /c 120 /n /m "1. Initialiser Velocity (premier lancement)    2. Configurer Bedrock/Education    0. Quitter "
+          if errorlevel 3 exit /b 0
+          if errorlevel 2 goto configure
           where java >nul 2>nul
           if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
-          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server Lobby
-          pause
-          EOF
-
-          cat > "$ROOT/REDEMARRER-SMP.bat" <<'EOF'
-          @echo off
-          cd /d "%~dp0"
-          where java >nul 2>nul
-          if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
-          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server SMP
-          pause
-          EOF
-
-                    cat > "$ROOT/DEMARRER-VELOCITY-INITIAL.bat" <<'EOF'
-          @echo off
-          cd /d "%~dp0Velocity"
-          where java >nul 2>nul
-          if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
-          if not exist "velocity.jar" (echo velocity.jar introuvable.& pause & exit /b 1)
-          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\VERIFIER-PORTS-RESEAU.ps1"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0VERIFIER-PORTS-RESEAU.ps1"
           if errorlevel 1 (pause & exit /b 1)
-          echo Premier lancement: attends que Velocity genere les fichiers de Geyser et Floodgate.
-          echo Quand Velocity est pret, tape CTRL+C dans cette fenetre pour l'arreter.
+          cd /d "%~dp0Velocity"
+          echo Attends la generation des fichiers Geyser et Floodgate, puis CTRL+C.
           java -Xms512M -Xmx1G -jar velocity.jar
+          echo Relance configure.bat et choisis l'option 2 apres l'arret de Velocity.
+          pause
+          exit /b
+          :configure
+          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CONFIGURER-EDU-BEDROCK.ps1"
+          if errorlevel 1 (echo Configuration impossible.& pause & exit /b 1)
           pause
           EOF
+
+          cat > "$ROOT/gestion.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          echo ===== GESTION LARRY SMP =====
+          echo Commandes LuckPerms a executer dans la console SMP :
+          echo lp creategroup admin
+          echo lp group admin permission set larpers.admin true
+          echo lp group admin permission set larpers.staff true
+          echo lp group admin permission set larpers.anticheat.use true
+          echo lp group admin permission set larpers.anticheat.alerts true
+          echo lp creategroup moderator
+          echo lp group moderator permission set larpers.staff true
+          echo lp group moderator permission set larpers.anticheat.mod true
+          echo lp group moderator permission set larpers.anticheat.use true
+          echo lp group moderator permission set larpers.anticheat.alerts true
+          echo.
+          echo Ports a ouvrir dans PowerShell administrateur :
+          echo netsh advfirewall firewall add rule name="Larry Java 25565" dir=in action=allow protocol=TCP localport=25565
+          echo netsh advfirewall firewall add rule name="Larry Bedrock UDP 19132" dir=in action=allow protocol=UDP localport=19132
+          echo Ne publie jamais les ports backend 25566 et 25567.
+          pause
+          EOF
+
+          for launcher in start.bat restart.bat configure.bat gestion.bat; do
+            test -s "$ROOT/$launcher" || { echo "Lanceur manquant: $launcher"; exit 1; }
+          done
 
           cp plugin-source/tools/CONFIGURER-EDU-BEDROCK.ps1 "$ROOT/"
           cp plugin-source/tools/VERIFIER-PORTS-RESEAU.ps1 "$ROOT/"
-          cat > "$ROOT/CONFIGURER-BEDROCK.bat" <<'EOF'
+          cat > "$ROOT/configure.bat (option 2)" <<'EOF'
           @echo off
           powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CONFIGURER-EDU-BEDROCK.ps1"
           if errorlevel 1 (echo Configuration impossible. Consulte le message ci-dessus.& pause & exit /b 1)
           pause
           EOF
 
-          cat > "$ROOT/CONFIGURER-RESEAU.bat" <<'EOF'
+          cat > "$ROOT/configure.bat (option 2)" <<'EOF'
           @echo off
-          call "%~dp0CONFIGURER-BEDROCK.bat"
+          call "%~dp0configure.bat (option 2)"
           exit /b %errorlevel%
           EOF
 
           cp plugin-source/tools/MAJ-PLUGIN.ps1 "$ROOT/"
-          cat > "$ROOT/CONFIGURER-LES-GROUPES.bat" <<'EOF'
+          cat > "$ROOT/gestion.bat" <<'EOF'
           @echo off
           echo Entre ces commandes dans la console du SMP, sans slash:
           echo.
@@ -536,7 +544,7 @@ jobs:
           pause
           EOF
 
-          cat > "$ROOT/OUVRIR-PORTS-WINDOWS.bat" <<'EOF'
+          cat > "$ROOT/gestion.bat" <<'EOF'
           @echo off
           net session >nul 2>&1
           if errorlevel 1 (echo Execute ce fichier en administrateur.& pause & exit /b 1)
@@ -556,7 +564,7 @@ jobs:
           cat > "$ROOT/start.bat" <<'EOF'
           @echo off
           cd /d "%~dp0"
-          call "%~dp0START-NETWORK.bat"
+          call "%~dp0start.bat"
           exit /b %errorlevel%
           EOF
 
@@ -580,10 +588,10 @@ jobs:
           choice /c 120 /n /m "Choisis une option : "
           if errorlevel 3 exit /b 0
           if errorlevel 2 (
-            call "%~dp0CONFIGURER-BEDROCK.bat"
+            call "%~dp0configure.bat (option 2)"
             exit /b %errorlevel%
           )
-          call "%~dp0DEMARRER-VELOCITY-INITIAL.bat"
+          call "%~dp0configure.bat (option 1)"
           exit /b %errorlevel%
           EOF
 
@@ -600,10 +608,10 @@ jobs:
           choice /c 120 /n /m "Choisis une option : "
           if errorlevel 3 exit /b 0
           if errorlevel 2 (
-            call "%~dp0OUVRIR-PORTS-WINDOWS.bat"
+            call "%~dp0gestion.bat"
             exit /b %errorlevel%
           )
-          call "%~dp0CONFIGURER-LES-GROUPES.bat"
+          call "%~dp0gestion.bat"
           exit /b %errorlevel%
           EOF
 
@@ -632,7 +640,7 @@ jobs:
           Extraire le nouveau ZIP ailleurs, arreter Lobby et SMP avec stop, puis fermer Velocity et les processus Java.
           Depuis le nouveau dossier, lancer dans PowerShell:
           .\MAJ-PLUGIN.ps1 -ReseauExistant "F:\LarrySMP-Network"
-          Utiliser le chemin du reseau installe. Relancer START-NETWORK.bat de ce reseau.
+          Utiliser le chemin du reseau installe. Relancer start.bat de ce reseau.
           Les donnees SMP, comptes, bans et groupes restent dans leur dossier existant.
           La mise a jour sauvegarde tout le reseau (Lobby, SMP, Velocity, mondes, plugins, cles et fichiers racine), sauf les anciennes sauvegardes completes.
           Chaque fichier est verifie par SHA256 avant le remplacement des deux JAR LarpersCoin. Prevoir assez d'espace disque.
@@ -643,13 +651,13 @@ jobs:
           1. Installer Java 25.
           2. Lire https://aka.ms/MinecraftEULA et accepter l'EULA dans Lobby/eula.txt et SMP/eula.txt.
           3. Ne lance PAS le vieux dossier Bedrock-Velocity. Un seul proxy existe dans cette architecture.
-          4. Lancer DEMARRER-VELOCITY-INITIAL.bat une seule fois; attendre la generation des fichiers, puis arreter Velocity avec CTRL+C.
-          5. Lancer CONFIGURER-RESEAU.bat (ou CONFIGURER-BEDROCK.bat): partage de la cle et activation des donnees Floodgate vers les backends.
+          4. Lancer configure.bat (option 1) une seule fois; attendre la generation des fichiers, puis arreter Velocity avec CTRL+C.
+          5. Lancer configure.bat (option 2) (ou configure.bat (option 2)): partage de la cle et activation des donnees Floodgate vers les backends.
           5. Verifier que les ports TCP et UDP 19132 sont accessibles; Education: identifiant de connexion imprime par EduGeyser au demarrage.
-          6. Lancer START-NETWORK.bat: il demarre Lobby, SMP, puis Velocity.
-          7. Lancer OUVRIR-PORTS-WINDOWS.bat en administrateur; rediriger TCP 25565 et TCP+UDP 19132 sur le routeur.
+          6. Lancer start.bat: il demarre Lobby, SMP, puis Velocity.
+          7. Lancer gestion.bat en administrateur; rediriger TCP 25565 et TCP+UDP 19132 sur le routeur.
           8. Les ports 25566 et 25567 restent locaux: ne pas les exposer sur Internet.
-          9. Execute CONFIGURER-LES-GROUPES.bat et attribue les groupes depuis la console SMP.
+          9. Execute gestion.bat et attribue les groupes depuis la console SMP.
           10. Dans Velocity, le lobby est le serveur d'arrivee; ajoute ensuite un NPC/portail/menu pour envoyer les joueurs au SMP.
 
           IMPORTANT:
@@ -666,12 +674,12 @@ jobs:
           - Le premier demarrage et les connexions reelles doivent etre testes sur ta machine.
           EOF
 
-      - name: Installer WorldEdit et WorldGuard compatibles Paper 26.3
+      - name: Installer WorldEdit et WorldGuard compatibles Paper 26.4.1
         shell: bash
         run: |
           set -euo pipefail
           for project in worldedit worldguard; do
-            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
+            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%2226.4%22%5D&loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
             url="$(echo "$meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
             test -n "$url" || { echo "Aucune version compatible de $project"; exit 1; }
             curl --retry 3 -fL "$url" -o "package/LarrySMP-Network/SMP/plugins/$project.jar"
