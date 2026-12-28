@@ -13,7 +13,7 @@ foreach ($check in $checks) {
     }
     foreach ($owner in $owners) {
         $p = Get-CimInstance Win32_Process -Filter "ProcessId = $owner" -ErrorAction SilentlyContinue
-        $busy += [pscustomobject]@{ Protocol=$check.Protocol; Port=$check.Port; PID=$owner; CommandLine=if($p){$p.CommandLine}else{''} }
+        $busy += [pscustomobject]@{ Protocol=$check.Protocol; Port=$check.Port; PID=$owner; CommandLine=$(if($p){$p.CommandLine}else{''}) }
     }
 }
 if ($busy.Count -gt 0) {
