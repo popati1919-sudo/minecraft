@@ -95,7 +95,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID,String> cachedHeaders=new java.util.HashMap<>();
     private long displayMtime=Long.MIN_VALUE,displaySize=-1;
     private FileConfiguration cachedDisplay;
-    private final DecimalFormat money = new DecimalFormat("#,##0.0000", DecimalFormatSymbols.getInstance(Locale.CANADA_FRENCH));
+    private final DecimalFormat money = new DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(Locale.CANADA_FRENCH));
 
     @Override
     public void onEnable() {
