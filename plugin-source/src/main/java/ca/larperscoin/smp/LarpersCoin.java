@@ -78,8 +78,6 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     LarryTravel travel(){return travel;}
     private LarryLobby voidLobby;
     private File dataFile;
-    private boolean newVillageAllowed;
-    boolean allowNewVillage(){return newVillageAllowed;}
     static boolean lobbyTabAllowed(String name){return Set.of("register","login","smp","helps","ram","mute","unmute","banip","listban","ac","modo","tp").contains(name);}
     @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST)
     public void filterLobbyCommands(org.bukkit.event.player.PlayerCommandSendEvent event){
@@ -97,7 +95,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private final Map<UUID,String> cachedHeaders=new java.util.HashMap<>();
     private long displayMtime=Long.MIN_VALUE,displaySize=-1;
     private FileConfiguration cachedDisplay;
-    private final DecimalFormat money = new DecimalFormat("#,##0.0000", DecimalFormatSymbols.getInstance(Locale.CANADA_FRENCH));
+    private final DecimalFormat money = new DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(Locale.CANADA_FRENCH));
 
     @Override
     public void onEnable() {
@@ -110,9 +108,6 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         try {
             File featuresFile=new File(getDataFolder(),"features.yml");
             Path initialized=getDataFolder().toPath().resolve("data-initialized");
-            Path survivalWorld=getServer().getWorldContainer().toPath().resolve(getConfig().getString("smp-spawn.survival-world","world"));
-            boolean existingWorld=Files.exists(survivalWorld.resolve("level.dat"))||Files.exists(survivalWorld.resolve("level.dat_old"))||Files.exists(survivalWorld.resolve("region"))||Files.exists(survivalWorld.resolve("dimensions"))||Files.exists(survivalWorld.resolve("larry-smp-village.properties"));
-            newVillageAllowed=!existingWorld&&!Files.exists(initialized)&&!dataFile.exists()&&!featuresFile.exists();
             LarryPersistence.snapshot(this);
             if (Files.exists(initialized) || dataFile.exists() != featuresFile.exists()) {
                 if (!dataFile.isFile() || !featuresFile.isFile()) throw new IOException("data.yml ou features.yml manquant");
@@ -132,12 +127,14 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         Bukkit.getWorlds().forEach(this::disablePlayerLocatorBar);
         getConfig().addDefault("economy.sale-tax-percent",5.0);
         new LarryModeration(this);
+        displays=new LarryDisplays(this);
         new RamCommand(this);
         travel=new LarryTravel(this);
         if(!getConfig().getBoolean("network.auth-only",false)&&getConfig().getBoolean("smp-spawn.enabled",true))smpSpawn=new LarrySmpSpawn(this);
         if(getConfig().getBoolean("network.auth-only",false))voidLobby=new LarryLobby(this);
         auth = new LarpersAuth(this);
         features = new LarpersFeatures(this);
+        if(!getConfig().getBoolean("network.auth-only",false))inventoryAdmin=new LarryInventory(this);
         try {
             if (!dataFile.isFile() || !new File(getDataFolder(),"features.yml").isFile()) throw new IOException("Initialisation des fichiers incomplète");
             Path initialized=getDataFolder().toPath().resolve("data-initialized");
@@ -265,6 +262,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     @Override
     public void onDisable() {
+        if(inventoryAdmin!=null)inventoryAdmin.shutdown();
+        if(displays!=null)displays.shutdown();
         if(travel!=null)travel.shutdown();
         if (features != null) features.shutdown();
         if (antiCheat != null) antiCheat.shutdown();
@@ -561,6 +560,38 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         sender.sendMessage(ChatColor.GOLD + "[Larry] " + ChatColor.RESET + message);
     }
 
+    private LarryInventory inventoryAdmin;
+    boolean watching(Player p){return features!=null&&features.watching(p);}
+    private LarryDisplays displays;
+    String fortuneBoard(){
+        StringBuilder result=new StringBuilder("§6§lTOP 10 §e• Larry Coins");
+        var section=data.getConfigurationSection("balances");
+        if(section==null)return result.append("\n§7Aucun solde").toString();
+        record Score(UUID id,double value){}
+        var top=new java.util.PriorityQueue<Score>(Comparator.comparingDouble(Score::value).thenComparing(Score::id));
+        for(String key:section.getKeys(false)){
+            try{
+                UUID id=UUID.fromString(key);
+                double value=balance(id);
+                if(value>0 && Double.isFinite(value)){
+                    top.add(new Score(id,value));
+                    if(top.size()>10)top.poll();
+                }
+            }catch(IllegalArgumentException ignored){}
+        }
+        if(top.isEmpty())result.append("\n§7Aucun solde");
+        var rows=new ArrayList<Score>();
+        while(!top.isEmpty())rows.add(top.remove());
+        int rank=1;
+        for(Score score:rows.reversed()){
+            String name=displays.accountName(score.id());
+            if(name==null)name=Bukkit.getOfflinePlayer(score.id()).getName();
+            if(name==null)name=score.id().toString().substring(0,8);
+            result.append("\n§e").append(rank++).append(". §f").append(name).append(" §a").append(format(score.value()));
+        }
+        return result.toString();
+    }
+
     private String format(double amount) {
         return money.format(amount) + " Larry";
     }
@@ -613,9 +644,10 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                     if(!isLpcAdminSender(sender)){reply(sender,"Permission insuffisante.");return true;}
                     Player player=requirePlayer(sender);
                     if(player!=null){
-                        if(args.length!=0)reply(sender,"Usage : /setspawn");
-                        else if(smpSpawn==null)reply(sender,"Village désactivé.");
-                        else smpSpawn.setSpawn(player);
+                        if(smpSpawn==null)reply(sender,"Village désactivé.");
+                        else if(args.length==0)smpSpawn.setSpawn(player);
+                        else if(args.length==1&&args[0].equalsIgnoreCase("village"))smpSpawn.searchVillage(player);
+                        else reply(sender,"Usage : /setspawn [village]");
                     }
                     return true;
                 }
@@ -642,7 +674,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                     }
                     Player target = Bukkit.getPlayerExact(args[0]);
                     if (target == null) {
-                        reply(sender, "Ce joueur doit être connecté.");
+                        if(!openBotInventory(viewer,args[0]))reply(sender, "Joueur ou bot introuvable.");
                         return true;
                     }
                     openInvsee(viewer, target);
@@ -745,7 +777,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                     for (String id : ids) {
                         if (rank > 10) break;
                         OfflinePlayer offline = Bukkit.getOfflinePlayer(UUID.fromString(id));
-                        String playerName = offline.getName() == null ? id.substring(0, 8) : offline.getName();
+                        String playerName=displays.accountName(UUID.fromString(id));
+                        if(playerName==null)playerName = offline.getName() == null ? id.substring(0, 8) : offline.getName();
                         reply(sender, rank + ". " + playerName + " : " + format(balance(UUID.fromString(id))));
                         rank++;
                     }
@@ -891,7 +924,16 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }
     }
 
+    boolean openBotInventory(Player viewer,String name){
+        return displays!=null && displays.openInventory(viewer,name);
+    }
+
+    List<String> botNames(){
+        return displays==null?List.of():displays.botNames();
+    }
+
     void openInvsee(Player viewer, Player target) {
+        if(inventoryAdmin!=null){inventoryAdmin.open(viewer,target,false);return;}
         Inventory menu = Bukkit.createInventory(new InvseeHolder(target.getUniqueId()), 54,
                 ChatColor.DARK_AQUA + "Inventaire: " + ChatColor.WHITE + target.getName());
         ItemStack[] contents = target.getInventory().getStorageContents();
@@ -1190,9 +1232,10 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if(command.getName().equalsIgnoreCase("setspawn"))return sender instanceof Player p&&p.hasPermission("larpers.admin")&&authenticatedPlayer(p)&&args.length==1&&"village".startsWith(args[0].toLowerCase(Locale.ROOT))?List.of("village"):List.of();
         if (command.getName().equalsIgnoreCase("invsee") && args.length == 1 && isStaff(sender)) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            return Bukkit.getOnlinePlayers().stream().map(Player::getName)
+            return java.util.stream.Stream.concat(Bukkit.getOnlinePlayers().stream().map(Player::getName),botNames().stream())
                     .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
         }
         if (command.getName().equalsIgnoreCase("eco") && args.length == 1 && sender.hasPermission("larpers.admin")) {

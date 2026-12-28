@@ -2,11 +2,12 @@ name: Package reseau complet Larry SMP (Velocity + Lobby + SMP)
 
 on:
   push:
-    branches: [main]
+    branches: [main, "migration/paper-26.4.1", larry-corrections]
     paths:
       - "assets/server-icon.png"
       - ".github/workflows/network-package.yml"
       - "plugin-source/**"
+      - "tools/build-edu-paper.sh"
   workflow_dispatch:
 
 permissions:
@@ -19,6 +20,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+        with:
+          persist-credentials: false
+      - name: Sources EduFloodgate edu.13
+        uses: actions/checkout@v4
+        with:
+          repository: EduGeyser/EduFloodgate
+          ref: 8557cf10a5cc6ee427bf43c90c1fb204684894e8
+          path: edu-src
+          submodules: recursive
+          persist-credentials: false
       - name: Installer Java 25
         uses: actions/setup-java@v4
         with:
@@ -31,6 +42,14 @@ jobs:
         with:
           gradle-version: "9.2.1"
 
+      - name: Compiler EduFloodgate avec le correctif Paper 26.4
+        run: bash tools/build-edu-paper.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EduFloodgate-Paper-26.4.1
+          path: edu-fix/
+          if-no-files-found: error
+
       - name: Compiler Larry SMP
         working-directory: plugin-source
         run: gradle --no-daemon clean build
@@ -42,11 +61,11 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="package/LarrySMP-Network"
-          mkdir -p "$ROOT/Velocity/plugins" "$ROOT/Lobby/plugins" "$ROOT/SMP/plugins"
+          mkdir -p "$ROOT/Velocity/plugins" "$ROOT/Bedrock-Velocity/plugins" "$ROOT/Lobby/plugins" "$ROOT/SMP/plugins"
           for SERVER in Velocity Lobby SMP; do cp assets/server-icon.png "$ROOT/$SERVER/server-icon.png"; done
 
-          paper_meta="$(curl -fsSL -H 'User-Agent: LarrySMP-Packager/1.0' "https://fill.papermc.io/v3/projects/paper/versions/26.3/builds?channel=STABLE&limit=1")"
-          paper_url="$(echo "$paper_meta" | jq -r '.[0].downloads["server:default"].url // empty')"
+          paper_meta="$(curl -fsSL -H 'User-Agent: LarrySMP-Packager/1.0' "https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds?limit=100")"
+          paper_url="$(echo "$paper_meta" | jq -r '[.[] | select(.channel == "STABLE" or .channel == "BETA")] | sort_by([(.channel == "STABLE"), .id]) | last.downloads["server:default"].url // empty')"
           test -n "$paper_url"
           curl -fL "$paper_url" -o "$ROOT/Lobby/paper.jar"
           cp "$ROOT/Lobby/paper.jar" "$ROOT/SMP/paper.jar"
@@ -58,38 +77,62 @@ jobs:
           velocity_url="$(echo "$velocity_meta" | jq -r '.[0].downloads["server:default"].url // empty')"
           test -n "$velocity_url"
           curl -fL "$velocity_url" -o "$ROOT/Velocity/velocity.jar"
+          cp "$ROOT/Velocity/velocity.jar" "$ROOT/Bedrock-Velocity/velocity.jar"
 
           lp_meta="$(curl -fsSL https://metadata.luckperms.net/data/downloads)"
           lp_url="$(echo "$lp_meta" | jq -r '.downloads.bukkit // empty')"
           test -n "$lp_url"
           curl -fL "$lp_url" -o "$ROOT/SMP/plugins/LuckPerms.jar"
+          unzip -tq "$ROOT/SMP/plugins/LuckPerms.jar"
+          cp "$ROOT/SMP/plugins/LuckPerms.jar" "$ROOT/Lobby/plugins/LuckPerms.jar"
+          cmp "$ROOT/Lobby/plugins/LuckPerms.jar" "$ROOT/SMP/plugins/LuckPerms.jar"
 
           plugin_jar="$(find plugin-source/build/libs -maxdepth 1 -type f -name 'LarpersCoin-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"
           test -n "$plugin_jar"
           cp "$plugin_jar" "$ROOT/SMP/plugins/LarpersCoin.jar"
           cp "$plugin_jar" "$ROOT/Lobby/plugins/LarpersCoin.jar"
 
-          # EduGeyser + EduFloodgate: Minecraft Education et Bedrock via Velocity.
+          # Education: EduGeyser + EduFloodgate sur Velocity, entree reservee 19133.
           edugeyser_meta="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduGeyser/releases/tags/v2.28.0-edu)"
           edugeyser_url="$(echo "$edugeyser_meta" | jq -r '.assets[] | select(.name == "EduGeyser-Velocity.jar") | .browser_download_url' | head -n 1)"
           test -n "$edugeyser_url"
           curl -fL "$edugeyser_url" -o "$ROOT/Velocity/plugins/EduGeyser-Velocity.jar"
           edufloodgate_meta="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduFloodgate/releases/tags/v2.2.5-edu.13)"
           edufloodgate_velocity_url="$(echo "$edufloodgate_meta" | jq -r '.assets[] | select(.name == "edufloodgate-velocity.jar") | .browser_download_url' | head -n 1)"
-          edufloodgate_paper_url="$(echo "$edufloodgate_meta" | jq -r '.assets[] | select(.name == "edufloodgate-spigot.jar") | .browser_download_url' | head -n 1)"
           test -n "$edufloodgate_velocity_url"
-          test -n "$edufloodgate_paper_url"
           curl -fL "$edufloodgate_velocity_url" -o "$ROOT/Velocity/plugins/edufloodgate-velocity.jar"
-          # EduFloodgate remplace Floodgate sur les deux backends Paper.
-          curl -fL "$edufloodgate_paper_url" -o "$ROOT/Lobby/plugins/edufloodgate-paper.jar"
-          curl -fL "$edufloodgate_paper_url" -o "$ROOT/SMP/plugins/edufloodgate-paper.jar"
+          cp edu-fix/edufloodgate-paper.jar "$ROOT/Lobby/plugins/edufloodgate-paper.jar"
+          cp edu-fix/edufloodgate-paper.jar "$ROOT/SMP/plugins/edufloodgate-paper.jar"
+
+          # Geyser/Floodgate officiels sur un deuxieme Velocity: les deux variantes
+          # ne peuvent pas cohabiter dans une instance car elles utilisent les memes IDs.
+          geyser_meta="$(curl --retry 3 -fsSL https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest)"
+          geyser_sha="$(echo "$geyser_meta" | jq -er '.downloads.velocity.sha256')"
+          geyser_version="$(echo "$geyser_meta" | jq -r '.version+" build "+(.build|tostring)')"
+          curl --retry 3 -fL https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/velocity -o "$ROOT/Bedrock-Velocity/plugins/Geyser-Velocity.jar"
+          echo "$geyser_sha  $ROOT/Bedrock-Velocity/plugins/Geyser-Velocity.jar" | sha256sum -c -
+          echo "Geyser officiel $geyser_version" >> package/LarrySMP-Network/COMPATIBILITE.txt
+          floodgate_meta="$(curl --retry 3 -fsSL https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest)"
+          floodgate_sha="$(echo "$floodgate_meta" | jq -er '.downloads.velocity.sha256')"
+          floodgate_version="$(echo "$floodgate_meta" | jq -r '.version+" build "+(.build|tostring)')"
+          curl --retry 3 -fL https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest/downloads/velocity -o "$ROOT/Bedrock-Velocity/plugins/floodgate-velocity.jar"
+          echo "$floodgate_sha  $ROOT/Bedrock-Velocity/plugins/floodgate-velocity.jar" | sha256sum -c -
+          echo "Floodgate officiel $floodgate_version" >> package/LarrySMP-Network/COMPATIBILITE.txt
           test -s "$ROOT/Velocity/plugins/EduGeyser-Velocity.jar"
           test -s "$ROOT/Velocity/plugins/edufloodgate-velocity.jar"
+          test -s "$ROOT/Bedrock-Velocity/plugins/Geyser-Velocity.jar"
+          test -s "$ROOT/Bedrock-Velocity/plugins/floodgate-velocity.jar"
           test -s "$ROOT/Lobby/plugins/edufloodgate-paper.jar"
           test -s "$ROOT/SMP/plugins/edufloodgate-paper.jar"
 
-          papi_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/placeholderapi/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%5D')"
-          papi_url="$(echo "$papi_meta" | jq -r '[.[] | .files[] | select(.primary == true) | .url][0] // empty')"
+          papi_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/placeholderapi/version?loaders=%5B%22paper%22%5D')"
+          candidate="$(echo "$papi_meta" | jq -ce '[.[] | select(.version_type == "release") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.game_versions | index("26.4.1") != null), (.game_versions | index("26.4") != null), .date_published]) | last')"
+          echo "papi $(echo "$candidate" | jq -r .version_number)" >> package/LarrySMP-Network/COMPATIBILITE.txt
+          if ! echo "$candidate" | jq -e '.game_versions | index("26.4.1") != null' >/dev/null; then
+            echo "::warning::papi à tester sur Paper 26.4.1"
+            echo "papi - compatibilité 26.4.1 non déclarée, test requis avant utilisation" >> package/LarrySMP-Network/COMPATIBILITE.txt
+          fi
+          papi_url="$(echo "$candidate" | jq -er '.files[] | select(.primary and (.filename | endswith(".jar"))) | .url')"
           test -n "$papi_url"
           curl -fL "$papi_url" -o "$ROOT/Lobby/plugins/PlaceholderAPI.jar"
           cp "$ROOT/Lobby/plugins/PlaceholderAPI.jar" "$ROOT/SMP/plugins/PlaceholderAPI.jar"
@@ -104,14 +147,20 @@ jobs:
             curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o "$ROOT/$SERVER/plugins/ViaVersion.jar"
             curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar" -o "$ROOT/$SERVER/plugins/ViaBackwards.jar"
             test -s "$ROOT/$SERVER/plugins/ViaVersion.jar"
+            mkdir -p "$ROOT/$SERVER/plugins/ViaVersion"
+            printf '%s\n' 'fix-1_21-placement-rotation: false' > "$ROOT/$SERVER/plugins/ViaVersion"/config.yml
             test -s "$ROOT/$SERVER/plugins/ViaBackwards.jar"
           done
 
-          # GrimAC sur le SMP uniquement; build Paper stable correspondant a Paper 26.3.
-          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%5D')"
-          grim_url="$(echo "$grim_meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
-          test -n "$grim_url"
-          curl -fL "$grim_url" -o "$ROOT/SMP/plugins/GrimAC.jar"
+          # GrimAC sur le SMP uniquement; version publiée correspondant a Paper 26.4.1.
+          # Refuser la 2.3.74 : son PacketEvents ne démarre pas sur Paper 26.4.1.
+          grim_meta="$(curl --retry 3 -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%2C%22spigot%22%2C%22bukkit%22%5D')"
+          candidate="$(echo "$grim_meta" | jq -ce '[.[] | select(.game_versions | index("26.4.1")) | select(.version_number != "2.3.74") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.version_type=="release"),(.version_type=="beta"),.date_published]) | last')" || { echo "::error::Aucun GrimAC Bukkit déclaré pour 26.4.1"; exit 1; }
+          echo "GrimAC $(echo "$candidate" | jq -r '.version_number+" ("+.version_type+")"')" | tee -a package/LarrySMP-Network/COMPATIBILITE.txt
+          grim_file="$(echo "$candidate" | jq -ce '[.files[] | select(.primary and (.filename | endswith(".jar")))] | first')"
+          curl --retry 3 -fsSL "$(echo "$grim_file" | jq -er '.url')" -o package/LarrySMP-Network/SMP/plugins/GrimAC.jar
+          echo "$(echo "$grim_file" | jq -er '.hashes.sha512')  package/LarrySMP-Network/SMP/plugins/GrimAC.jar" | sha512sum -c -
+          unzip -tq package/LarrySMP-Network/SMP/plugins/GrimAC.jar
           test -s "$ROOT/SMP/plugins/GrimAC.jar"
           mkdir -p "$ROOT/SMP/plugins/GrimAC"
           cat > "$ROOT/SMP/plugins/GrimAC/config.yml" <<'EOF'
@@ -232,6 +281,10 @@ jobs:
           map = "Velocity"
           show-plugins = false
           EOF
+
+          cp "$ROOT/Velocity/velocity.toml" "$ROOT/Bedrock-Velocity/velocity.toml"
+          sed -i 's/^bind = "0.0.0.0:25565"/bind = "127.0.0.1:25564"/' "$ROOT/Bedrock-Velocity/velocity.toml"
+          cp "$ROOT/Velocity/forwarding.secret" "$ROOT/Bedrock-Velocity/forwarding.secret"
 
           echo "-Xmx1G" > "$ROOT/Lobby/larry-heap.args"
           echo "-Xmx9G" > "$ROOT/SMP/larry-heap.args"
@@ -390,7 +443,7 @@ jobs:
             port: 8765
           EOF
 
-          cat > "$ROOT/START-NETWORK.bat" <<'EOF'
+          cat > "$ROOT/start.bat" <<'EOF'
           @echo off
           cd /d "%~dp0"
           where java >nul 2>nul
@@ -411,9 +464,10 @@ jobs:
           start "Larry SMP" cmd /k "cd /d ""%~dp0SMP"" && java -Dlarpers.server=SMP -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
           powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25567); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
           if errorlevel 1 (echo SMP ne repond pas sur 25567. Consulte SMP\logs\latest.log.& pause & exit /b 1)
-          start "Larry Velocity" cmd /k "cd /d ""%~dp0Velocity"" && java -Xms512M -Xmx1G -jar velocity.jar"
-          echo Reseau demarre. Les joueurs se connectent sur le port Java 25565.
-          echo Bedrock: port UDP 19132 apres configuration Geyser.
+          start "Larry Velocity Education" cmd /k "cd /d ""%~dp0Velocity"" && java -Xms512M -Xmx1G -jar velocity.jar"
+          start "Larry Velocity Bedrock" cmd /k "cd /d ""%~dp0Bedrock-Velocity"" && java -Xms512M -Xmx1G -jar velocity.jar"
+          echo Java: TCP 25565. Bedrock moderne: TCP+UDP 19132.
+          echo Education: TCP+UDP 19133.
           pause
           EOF
 
@@ -445,33 +499,21 @@ jobs:
           Write-Host "$Server relance. Velocity et l’autre serveur restent actifs."
           EOF
 
-          cat > "$ROOT/REDEMARRER.bat" <<'EOF'
+          cat > "$ROOT/restart.bat" <<'EOF'
           @echo off
           cd /d "%~dp0"
-          title Larry SMP - Redemarrage
-          echo.
-          echo ===== REDEMARRER UN SERVEUR =====
-          echo 1. Lobby
-          echo 2. SMP
-          echo 0. Quitter
-          echo.
-          choice /c 120 /n /m "Choisis le serveur a redemarrer : "
+          choice /c 120 /n /m "1. Lobby    2. SMP    0. Quitter "
           if errorlevel 3 exit /b 0
-          if errorlevel 2 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server SMP
-          if errorlevel 1 if not errorlevel 2 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server Lobby
-          pause
-          EOF
-
-                    cat > "$ROOT/REDEMARRER-LOBBY.bat" <<'EOF'
+          if errorlevel 2 goto deux
+          if not errorlevel 1 exit /b 1
           @echo off
           cd /d "%~dp0"
           where java >nul 2>nul
           if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
           powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server Lobby
           pause
-          EOF
-
-          cat > "$ROOT/REDEMARRER-SMP.bat" <<'EOF'
+          exit /b
+          :deux
           @echo off
           cd /d "%~dp0"
           where java >nul 2>nul
@@ -480,34 +522,69 @@ jobs:
           pause
           EOF
 
-                    cat > "$ROOT/DEMARRER-VELOCITY-INITIAL.bat" <<'EOF'
+
+
+
+
+
+
+          cp plugin-source/tools/CONFIGURER-EDU-BEDROCK.ps1 "$ROOT/"
+
+
+          cat > "$ROOT/configure.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          choice /c 120 /n /m "1. Initialiser Velocity    2. Configurer Bedrock et Education    0. Quitter "
+          if errorlevel 3 exit /b 0
+          if errorlevel 2 goto deux
+          if not errorlevel 1 exit /b 1
           @echo off
           cd /d "%~dp0Velocity"
           where java >nul 2>nul
           if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
           if not exist "velocity.jar" (echo velocity.jar introuvable.& pause & exit /b 1)
-          echo Premier lancement: attends que Velocity genere les fichiers de Geyser et Floodgate.
-          echo Quand Velocity est pret, tape CTRL+C dans cette fenetre pour l'arreter.
+          echo Premier lancement: genere les fichiers EduGeyser/EduFloodgate.
+          echo Quand Velocity Education est pret, tape CTRL+C pour l'arreter.
+          java -Xms512M -Xmx1G -jar velocity.jar
+          echo.
+          cd /d "%~dp0Bedrock-Velocity"
+          echo Deuxieme lancement: genere les fichiers Geyser/Floodgate officiels.
+          echo Quand Velocity Bedrock est pret, tape CTRL+C pour l'arreter.
           java -Xms512M -Xmx1G -jar velocity.jar
           pause
-          EOF
-
-          cp plugin-source/tools/CONFIGURER-EDU-BEDROCK.ps1 "$ROOT/"
-          cat > "$ROOT/CONFIGURER-BEDROCK.bat" <<'EOF'
+          exit /b
+          :deux
           @echo off
+          where java >nul 2>nul
+          if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
+          if not exist "%~dp0Velocity\plugins\Geyser-Velocity\config.yml" (
+            echo.
+            echo Initialisation automatique du proxy Education: attends le demarrage complet, puis tape end dans sa console.
+            cd /d "%~dp0Velocity"
+            if not exist "velocity.jar" (echo velocity.jar introuvable.& pause & exit /b 1)
+            java -Xms512M -Xmx1G -jar velocity.jar
+          )
+          if not exist "%~dp0Bedrock-Velocity\plugins\Geyser-Velocity\config.yml" (
+            echo.
+            echo Initialisation automatique du proxy Bedrock: attends le demarrage complet, puis tape end dans sa console.
+            cd /d "%~dp0Bedrock-Velocity"
+            if not exist "velocity.jar" (echo Bedrock-Velocity\velocity.jar introuvable.& pause & exit /b 1)
+            java -Xms512M -Xmx1G -jar velocity.jar
+          )
+          cd /d "%~dp0"
           powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CONFIGURER-EDU-BEDROCK.ps1"
           if errorlevel 1 (echo Configuration impossible. Consulte le message ci-dessus.& pause & exit /b 1)
           pause
           EOF
 
-          cat > "$ROOT/CONFIGURER-RESEAU.bat" <<'EOF'
-          @echo off
-          call "%~dp0CONFIGURER-BEDROCK.bat"
-          exit /b %errorlevel%
-          EOF
-
           cp plugin-source/tools/MAJ-PLUGIN.ps1 "$ROOT/"
-          cat > "$ROOT/CONFIGURER-LES-GROUPES.bat" <<'EOF'
+          cat > "$ROOT/gestion.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          choice /c 120 /n /m "1. Afficher les commandes LuckPerms    2. Ouvrir les ports Windows (admin)    0. Quitter "
+          if errorlevel 3 exit /b 0
+          if errorlevel 2 goto deux
+          if not errorlevel 1 exit /b 1
           @echo off
           echo Entre ces commandes dans la console du SMP, sans slash:
           echo.
@@ -518,20 +595,19 @@ jobs:
           echo lp group admin permission set larpers.anticheat.alerts true
           echo lp group admin permission set grim.alerts true
           echo.
-          echo lp creategroup moderator
-          echo lp group moderator permission set larpers.staff true
-          echo lp group moderator permission set larpers.anticheat.mod true
-          echo lp group moderator permission set larpers.anticheat.use true
-          echo lp group moderator permission set larpers.anticheat.alerts true
-          echo lp group moderator permission set grim.alerts true
+          echo lp creategroup modo
+          echo lp group modo permission set larpers.staff true
+          echo lp group modo permission set larpers.anticheat.mod true
+          echo lp group modo permission set larpers.anticheat.use true
+          echo lp group modo permission set larpers.anticheat.alerts true
+          echo lp group modo permission set grim.alerts true
           echo.
           echo lp user PSEUDO parent set admin
           echo lp user PSEUDO parent add modo
           echo Remplace PSEUDO par le pseudo exact. Ne donne admin qu'aux personnes de confiance.
           pause
-          EOF
-
-          cat > "$ROOT/OUVRIR-PORTS-WINDOWS.bat" <<'EOF'
+          exit /b
+          :deux
           @echo off
           net session >nul 2>&1
           if errorlevel 1 (echo Execute ce fichier en administrateur.& pause & exit /b 1)
@@ -541,19 +617,27 @@ jobs:
           if errorlevel 1 (echo Echec de creation de la regle du pare-feu.& pause & exit /b 1)
           netsh advfirewall firewall add rule name="Larpers Bedrock UDP 19132" dir=in action=allow protocol=UDP localport=19132
           if errorlevel 1 (echo Echec de creation de la regle du pare-feu.& pause & exit /b 1)
-          echo Pare-feu Windows configure. Redirige aussi ces ports sur ton routeur.
-          echo N'ouvre JAMAIS les ports backend 25566 et 25567 sur Internet.
+          netsh advfirewall firewall add rule name="Larry Education TCP 19133" dir=in action=allow protocol=TCP localport=19133
+          if errorlevel 1 (echo Echec de creation de la regle du pare-feu.& pause & exit /b 1)
+          netsh advfirewall firewall add rule name="Larry Education UDP 19133" dir=in action=allow protocol=UDP localport=19133
+          if errorlevel 1 (echo Echec de creation de la regle du pare-feu.& pause & exit /b 1)
+          echo Pare-feu Windows configure. Redirige TCP 25565 et TCP+UDP 19132/19133 sur ton routeur.
+          echo N'ouvre JAMAIS les ports internes 25564, 25566 et 25567 sur Internet.
           pause
           EOF
+
+
 
           cat > "$ROOT/LISEZ-MOI.txt" <<'EOF'
           LARRY SMP - RESEAU COMPLET
           =============================
           Contenu:
           - Velocity proxy: port public Java 25565
-          - Lobby Paper separe: 127.0.0.1:25566 (authentification /register et /login + boussole pour rejoindre le SMP)
+          - Lobby Paper separe: 127.0.0.1:25566 (LuckPerms + authentification /register et /login + boussole pour rejoindre le SMP)
           - SMP Paper separe: 127.0.0.1:25567 (plugin LarpersCoin + LuckPerms)
-          - EduGeyser + EduFloodgate sur Velocity, EduFloodgate sur Lobby et SMP
+          - EduGeyser + EduFloodgate sur Velocity Education (19133)
+          - Geyser + Floodgate officiels sur Bedrock-Velocity (19132, proxy interne 25564)
+          - EduFloodgate sur Lobby et SMP; cle Floodgate partagee entre les deux proxys et les backends
           - Authentification des joueurs geree par LarpersCoin; Floodgate identifie les joueurs Bedrock
           - Apres authentification, le joueur reste dans le Lobby et utilise la boussole pour rejoindre le SMP
           - Le SMP fait confiance au proxy prive; ne jamais exposer ses ports backend. Aucune boussole de transfert n'est donnee dans le SMP
@@ -564,7 +648,7 @@ jobs:
           Extraire le nouveau ZIP ailleurs, arreter Lobby et SMP avec stop, puis fermer Velocity et les processus Java.
           Depuis le nouveau dossier, lancer dans PowerShell:
           .\MAJ-PLUGIN.ps1 -ReseauExistant "F:\LarrySMP-Network"
-          Utiliser le chemin du reseau installe. Relancer START-NETWORK.bat de ce reseau.
+          Utiliser le chemin du reseau installe. Relancer start.bat de ce reseau.
           Les donnees SMP, comptes, bans et groupes restent dans leur dossier existant.
           La mise a jour sauvegarde tout le reseau (Lobby, SMP, Velocity, mondes, plugins, cles et fichiers racine), sauf les anciennes sauvegardes completes.
           Chaque fichier est verifie par SHA256 avant le remplacement des deux JAR LarpersCoin. Prevoir assez d'espace disque.
@@ -574,43 +658,50 @@ jobs:
           INSTALLATION:
           1. Installer Java 25.
           2. Lire https://aka.ms/MinecraftEULA et accepter l'EULA dans Lobby/eula.txt et SMP/eula.txt.
-          3. Lancer DEMARRER-VELOCITY-INITIAL.bat une seule fois; attendre la generation des fichiers, puis arreter Velocity avec CTRL+C.
-          4. Lancer CONFIGURER-RESEAU.bat (ou CONFIGURER-BEDROCK.bat): partage de la cle et activation des donnees Floodgate vers les backends.
-          5. Verifier que les ports TCP et UDP 19132 sont accessibles; Education: identifiant de connexion imprime par EduGeyser au demarrage.
-          6. Lancer START-NETWORK.bat: il demarre Lobby, SMP, puis Velocity.
-          7. Lancer OUVRIR-PORTS-WINDOWS.bat en administrateur; rediriger TCP 25565 et TCP+UDP 19132 sur le routeur.
-          8. Les ports 25566 et 25567 restent locaux: ne pas les exposer sur Internet.
-          9. Execute CONFIGURER-LES-GROUPES.bat et attribue les groupes depuis la console SMP.
+          3. Lancer configure.bat option 1; initialiser les deux proxys, puis les arreter avec CTRL+C.
+          4. Lancer configure.bat option 2: partage de la cle Floodgate commune aux deux proxys et aux backends.
+          5. Ouvrir TCP+UDP 19132 pour Bedrock et TCP+UDP 19133 pour Education.
+          6. Lancer start.bat: il demarre Lobby, SMP et les deux proxys Velocity.
+          7. Lancer gestion.bat option 2 en administrateur; rediriger TCP 25565 et TCP+UDP 19132/19133 sur le routeur.
+          8. Les ports 25564, 25566 et 25567 restent locaux: ne pas les exposer sur Internet.
+          9. Execute gestion.bat option 1 et attribue les groupes depuis la console SMP.
           10. Dans Velocity, le lobby est le serveur d'arrivee; ajoute ensuite un NPC/portail/menu pour envoyer les joueurs au SMP.
 
           IMPORTANT:
           - Garde le forwarding moderne et le secret prive identiques sur les deux Paper. Le mode online-mode du proxy et celui de proxies.velocity.online-mode dans Paper doivent rester false pour ce mode mixte.
-          - Bedrock et Education passent par EduGeyser auth-type floodgate + NetherNet; la meme cle Floodgate doit etre partagee avec les deux backends.
+          - Bedrock moderne 26.40-26.71 passe par Geyser officiel sur 19132; Education passe par EduGeyser sur 19133.
+          - Les deux proxys utilisent Floodgate avec la meme cle privee; EduFloodgate Paper sur les backends decode les donnees Floodgate.
           - La reconnexion IP est pratique mais moins sure: plusieurs personnes partageant la meme IP ne doivent pas partager le meme pseudo/compte.
           - Ne change pas online-mode du proxy et ne rends jamais les ports backend publics.
           - GrimAC est configure pour alerter et journaliser uniquement: aucun kick/ban automatique.
-          - Les permissions grim.alerts sont proposees aux groupes admin et moderator.
+          - Les permissions grim.alerts sont proposees aux groupes admin et modo.
           - Dashboard local: http://127.0.0.1:8765; jeton dans SMP/plugins/LarpersCoin/web-admin.yml.
-          - Pour l'accès public HTTPS, lance SMP/DEMARRER-DASHBOARD-HTTPS.bat et utilise l'URL trycloudflare.com affichee.
+          - Pour l'accès public HTTPS, lance SMP/DEMARRER-DASHBOARD-HTTPS.ps1 et utilise l'URL trycloudflare.com affichee.
           - Le tunnel ne publie pas le port 8765; garde l'URL et le jeton secrets. La console execute des commandes avec les droits console.
           - Les mondes et donnees existants ne sont pas inclus: ce ZIP est un paquet serveur propre.
           - Le premier demarrage et les connexions reelles doivent etre testes sur ta machine.
           EOF
 
-      - name: Installer WorldEdit et WorldGuard compatibles Paper 26.3
+      - name: Installer WorldEdit et WorldGuard pour les essais sur Paper 26.4.1
         shell: bash
         run: |
           set -euo pipefail
           for project in worldedit worldguard; do
-            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
-            url="$(echo "$meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
+            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
+            candidate="$(echo "$meta" | jq -ce '[.[] | select(.version_type == "release") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.game_versions | index("26.4.1") != null), (.game_versions | index("26.4") != null), .date_published]) | last')"
+            echo "$project $(echo "$candidate" | jq -r .version_number)" >> package/LarrySMP-Network/COMPATIBILITE.txt
+            if ! echo "$candidate" | jq -e '.game_versions | index("26.4.1") != null' >/dev/null; then
+              echo "::warning::$project à tester sur Paper 26.4.1"
+              echo "$project - compatibilité 26.4.1 non déclarée, test requis avant utilisation" >> package/LarrySMP-Network/COMPATIBILITE.txt
+            fi
+            url="$(echo "$candidate" | jq -er '.files[] | select(.primary and (.filename | endswith(".jar"))) | .url')"
             test -n "$url" || { echo "Aucune version compatible de $project"; exit 1; }
             curl --retry 3 -fL "$url" -o "package/LarrySMP-Network/SMP/plugins/$project.jar"
             unzip -tq "package/LarrySMP-Network/SMP/plugins/$project.jar"
           done
 
       - name: Ajouter le lanceur HTTPS du dashboard
-        run: cp DEMARRER-DASHBOARD-HTTPS.bat DEMARRER-DASHBOARD-HTTPS.ps1 package/LarrySMP-Network/SMP/
+        run: cp DEMARRER-DASHBOARD-HTTPS.ps1 package/LarrySMP-Network/SMP/
 
       - name: Ajouter profil 16 Go et vérifier le package
         shell: bash
@@ -626,13 +717,23 @@ jobs:
           grep -Fx 'online-mode = false' package/LarrySMP-Network/Velocity/velocity.toml
           grep -Fx 'server-ip=127.0.0.1' package/LarrySMP-Network/SMP/server.properties
 
+      - name: Correctif pour les réseaux existants
+        uses: actions/upload-artifact@v4
+        with:
+          name: Larry-Correctif-Lobby-Grim
+          path: |
+            package/LarrySMP-Network/Lobby/plugins/LuckPerms.jar
+            package/LarrySMP-Network/SMP/plugins/GrimAC.jar
+          if-no-files-found: error
       - name: Creer le ZIP reseau
         run: |
+          test "$(find package -iname '*.bat' | wc -l)" -eq 4
+          cp edu-fix/LICENSE.txt package/LarrySMP-Network/EduFloodgate-LICENSE.txt
           cd package
           zip -9 -qr ../LarrySMP-Network.zip LarrySMP-Network
           bytes=$(stat -c%s ../LarrySMP-Network.zip)
-          echo "Taille du ZIP réseau : $bytes octets (maximum 300000000)"
-          if [ "$bytes" -gt 300000000 ]; then
+          echo "Taille du ZIP réseau : $bytes octets (maximum 500000000)"
+          if [ "$bytes" -gt 500000000 ]; then
             echo '::error::Le ZIP réseau dépasse 300 Mo. Publication bloquée.'
             exit 1
           fi
