@@ -68,19 +68,19 @@ function Set-DirectYamlKey {
     }
 
     $keyPattern = '^([ \t]+)' + [regex]::Escape($Key) + '[ \t]*:[ \t]*[^\r\n]*$'
-    $matches = @()
+    $keyLineIndexes = @()
     for ($n = $sectionIndex + 1; $n -lt $end; $n++) {
         if ($Lines[$n] -match $keyPattern) {
             $indent = [regex]::Match($Lines[$n], '^[ \t]*').Value.Length
-            if ($indent -eq $childIndent) { $matches += $n }
+            if ($indent -eq $childIndent) { $keyLineIndexes += $n }
         }
     }
-    if ($matches.Count -gt 0) {
-        $first = [int]$matches[0]
+    if ($keyLineIndexes.Count -gt 0) {
+        $first = [int]$keyLineIndexes[0]
         $prefix = [regex]::Match($Lines[$first], '^([ \t]+' + [regex]::Escape($Key) + '[ \t]*:[ \t]*)').Groups[1].Value
         $Lines[$first] = $prefix + $Value
-        if ($matches.Count -gt 1) {
-            $duplicates = @($matches | Select-Object -Skip 1 | Sort-Object -Descending)
+        if ($keyLineIndexes.Count -gt 1) {
+            $duplicates = @($keyLineIndexes | Select-Object -Skip 1 | Sort-Object -Descending)
             foreach ($duplicate in $duplicates) { $Lines.RemoveAt([int]$duplicate) }
         }
     } else {
