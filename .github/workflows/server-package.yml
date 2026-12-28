@@ -344,7 +344,7 @@ jobs:
           pause
           EOF
           cat > "$ROOT/LISEZ-MOI.txt" <<'EOF'
-          LARRY SMP - SERVEUR PAPER 26.3
+          LARRY SMP - SERVEUR PAPER 26.4.1
           =====================================
           Inclus:
           - Paper 26.4.1
