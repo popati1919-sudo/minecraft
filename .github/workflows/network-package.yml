@@ -348,7 +348,7 @@ jobs:
               use-permission: false
           EOF
 
-          # Le monde du lobby est généré dans le vide par LarpersCoin.
+          # Le lobby reste un monde vide; le SMP utilise son spawn vanilla sans village généré.
           cat > "$ROOT/Lobby/bukkit.yml" <<'EOF'
           settings:
             allow-end: false
@@ -361,6 +361,7 @@ jobs:
           cat > "$ROOT/Lobby/plugins/LarpersCoin/config.yml" <<'EOF'
           network:
             auth-only: true
+            queue-directory: ../../../queue
           auth:
             proxy-authenticated: false
             remember-ip: true
@@ -376,6 +377,7 @@ jobs:
           cat > "$ROOT/SMP/plugins/LarpersCoin/config.yml" <<'EOF'
           network:
             auth-only: false
+            queue-directory: ../../../queue
           auth:
             proxy-authenticated: true
             remember-ip: false
