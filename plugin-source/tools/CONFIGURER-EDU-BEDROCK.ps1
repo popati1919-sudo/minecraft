@@ -1,152 +1,132 @@
+[CmdletBinding()]
 param([string]$Reseau = $PSScriptRoot)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $Reseau).Path
 $proxyPlugins = Join-Path $root 'Velocity/plugins'
-if (-not (Test-Path -LiteralPath $proxyPlugins -PathType Container)) { throw "Dossier absent : $proxyPlugins. Lance Velocity une fois, puis arrete-le." }
-
-function Get-PortOwners([int]$Port, [string]$Protocol) {
-    if ($Protocol -eq 'TCP') { return @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique) }
-    return @(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
+$geyserPath = Join-Path $proxyPlugins 'Geyser-Velocity/config.yml'
+$floodgateDirectory = Join-Path $proxyPlugins 'floodgate'
+$floodgatePath = Join-Path $floodgateDirectory 'config.yml'
+$keyPath = Join-Path $floodgateDirectory 'key.pem'
+foreach ($required in @($proxyPlugins, $geyserPath, $floodgatePath, $keyPath)) {
+    if (-not (Test-Path -LiteralPath $required)) {
+        throw "Fichier ou dossier requis absent : $required. Lance configure.bat, option 1, demarre Velocity une fois pour generer les configurations et la cle, arrete Velocity proprement, puis relance l'option 2."
+    }
 }
-foreach ($entry in @(@{ Port = 25565; Protocol = 'TCP' }, @{ Port = 19132; Protocol = 'UDP' }, @{ Port = 19132; Protocol = 'TCP' })) {
-    $owners = @(Get-PortOwners -Port $entry.Port -Protocol $entry.Protocol)
-    if ($owners.Count -gt 0) {
-        $details = foreach ($owner in $owners) {
-            $proc = Get-CimInstance Win32_Process -Filter "ProcessId = $owner" -ErrorAction SilentlyContinue
-            if ($proc) { "PID $owner : $($proc.Name)" } else { "PID $owner" }
+if ((Get-Item -LiteralPath $keyPath).Length -eq 0) { throw "La cle privee Floodgate est vide : $keyPath" }
+
+# Ne jamais modifier les fichiers pendant que Velocity ou Paper est actif.
+$javaProcesses = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop | Where-Object {
+    $_.Name -match '^javaw?\.exe$' -and $_.CommandLine -and
+    $_.CommandLine -match '(?i)(velocity\.jar|paper\.jar|com\.velocitypowered\.proxy\.Velocity|io\.papermc\.paperclip\.Main)'
+})
+if ($javaProcesses.Count -gt 0) {
+    $running = $javaProcesses | ForEach-Object { "PID $($_.ProcessId): $($_.CommandLine)" }
+    throw "Arrete Velocity, Lobby et SMP avant la configuration. Processus detectes : $($running -join ' | ')"
+}
+foreach ($port in @(25565, 25566, 25567, 19132)) {
+    if (@(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).Count -gt 0) {
+        throw "Le port TCP $port est encore utilise. Arrete les serveurs avant de continuer."
+    }
+}
+if (@(Get-NetUDPEndpoint -LocalPort 19132 -ErrorAction SilentlyContinue).Count -gt 0) {
+    throw 'Le port UDP 19132 est encore utilise. Arrete Velocity avant de continuer.'
+}
+
+function Set-YamlScalar {
+    param([Parameter(Mandatory)][string]$Body,[Parameter(Mandatory)][string]$Key,[Parameter(Mandatory)][string]$Value,[string]$Section)
+    $crlf = [string]([char]13) + [char]10
+    $newline = if ($Body.Contains($crlf)) { $crlf } else { [string]([char]10) }
+    $lines = [System.Collections.Generic.List[string]]::new()
+    foreach ($line in [regex]::Split($Body, '\r\n|\n|\r')) { $lines.Add($line) }
+    if ([string]::IsNullOrEmpty($Section)) { $start = 0; $end = $lines.Count; $indent = 0 }
+    else {
+        $sectionPattern = '^([ \t]*)' + [regex]::Escape($Section) + '[ \t]*:[ \t]*(?:#.*)?$'
+        $sections = @()
+        for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $sectionPattern) { $sections += $i } }
+        if ($sections.Count -eq 0) {
+            if ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -ne '') { $lines.Add('') }
+            $lines.Add($Section + ':'); $lines.Add('  ' + $Key + ': ' + $Value)
+            return [string]::Join($newline, $lines.ToArray())
         }
-        throw "Port $($entry.Port)/$($entry.Protocol) deja utilise. Arrete Velocity et les autres serveurs avant de continuer. $($details -join '; ')"
-    }
-}
-
-# Identifier la configuration Geyser du proxy.
-$geyserCandidates = @()
-Get-ChildItem -LiteralPath $proxyPlugins -Filter 'config.yml' -File -Recurse | ForEach-Object {
-    $raw = [IO.File]::ReadAllText($_.FullName).TrimStart([char]0xFEFF)
-    if ([regex]::IsMatch($raw, '(?m)^bedrock[ \t]*:')) { $geyserCandidates += [pscustomobject]@{ Path = $_.FullName; Body = $raw } }
-}
-if ($geyserCandidates.Count -ne 1) { throw "Configuration Geyser absente ou ambigue : $($geyserCandidates.Count) fichier(s) candidat(s)." }
-$geyserPath = $geyserCandidates[0].Path
-$geyserBody = $geyserCandidates[0].Body
-$crlf = [string]([char]13) + [char]10
-$lf = [string]([char]10)
-$newline = if ($geyserBody.Contains($crlf)) { $crlf } else { $lf }
-$lines = [System.Collections.Generic.List[string]]::new()
-foreach ($line in [regex]::Split($geyserBody, '\r\n|\n|\r')) { $lines.Add($line) }
-
-function Set-DirectYamlKey {
-    param(
-        [System.Collections.Generic.List[string]]$Lines,
-        [string]$Section,
-        [string]$Key,
-        [string]$Value,
-        [switch]$CreateSection,
-        [string[]]$DefaultChildren = @()
-    )
-    $sectionPattern = '^' + [regex]::Escape($Section) + '[ \t]*:[ \t]*(?:#.*)?$'
-    $sectionIndexes = @()
-    for ($n = 0; $n -lt $Lines.Count; $n++) { if ($Lines[$n] -match $sectionPattern) { $sectionIndexes += $n } }
-
-    if ($sectionIndexes.Count -eq 0) {
-        if (-not $CreateSection) { throw "Section YAML '$Section' introuvable dans Geyser." }
-        if ($Lines.Count -gt 0 -and $Lines[$Lines.Count - 1] -ne '') { $Lines.Add('') }
-        $Lines.Add($Section + ':')
-        foreach ($child in $DefaultChildren) { $Lines.Add('  ' + $child) }
-        $sectionIndexes = @($Lines.Count - $DefaultChildren.Count - 1)
-    }
-    if ($sectionIndexes.Count -ne 1) { throw "Section YAML '$Section' presente $($sectionIndexes.Count) fois; aucune modification appliquee." }
-
-    $sectionIndex = [int]$sectionIndexes[0]
-    $sectionIndent = [regex]::Match($Lines[$sectionIndex], '^[ \t]*').Value.Length
-    $childIndent = $sectionIndent + 2
-    $end = $Lines.Count
-    for ($n = $sectionIndex + 1; $n -lt $Lines.Count; $n++) {
-        if ($Lines[$n] -match '^([ \t]*)[^ \t#][^:]*:[ \t]*(?:#.*)?$') {
-            $indent = [regex]::Match($Lines[$n], '^[ \t]*').Value.Length
-            if ($indent -le $sectionIndent) { $end = $n; break }
+        if ($sections.Count -ne 1) { throw "Section YAML '$Section' presente $($sections.Count) fois. Corrige les sections dupliquees avant de continuer." }
+        $start = [int]$sections[0] + 1
+        $indent = [regex]::Match($lines[$start - 1], '^[ \t]*').Value.Length
+        $end = $lines.Count
+        for ($i = $start; $i -lt $lines.Count; $i++) {
+            if ($lines[$i] -match '^([ \t]*)[^ \t#][^:]*:[ \t]*(?:#.*)?$') {
+                $candidateIndent = [regex]::Match($lines[$i], '^[ \t]*').Value.Length
+                if ($candidateIndent -le $indent) { $end = $i; break }
+            }
         }
     }
-
-    $keyPattern = '^([ \t]+)' + [regex]::Escape($Key) + '[ \t]*:[ \t]*[^\r\n]*$'
-    $keyLineIndexes = @()
-    for ($n = $sectionIndex + 1; $n -lt $end; $n++) {
-        if ($Lines[$n] -match $keyPattern) {
-            $indent = [regex]::Match($Lines[$n], '^[ \t]*').Value.Length
-            if ($indent -eq $childIndent) { $keyLineIndexes += $n }
-        }
+    $expectedIndent = if ([string]::IsNullOrEmpty($Section)) { 0 } else { $indent + 2 }
+    $keyPattern = '^([ \t]*)' + [regex]::Escape($Key) + '[ \t]*:[ \t]*.*$'
+    $matches = @()
+    for ($i = $start; $i -lt $end; $i++) {
+        if ($lines[$i] -match $keyPattern -and [regex]::Match($lines[$i], '^[ \t]*').Value.Length -eq $expectedIndent) { $matches += $i }
     }
-    if ($keyLineIndexes.Count -gt 0) {
-        $first = [int]$keyLineIndexes[0]
-        $prefix = [regex]::Match($Lines[$first], '^([ \t]+' + [regex]::Escape($Key) + '[ \t]*:[ \t]*)').Groups[1].Value
-        $Lines[$first] = $prefix + $Value
-        if ($keyLineIndexes.Count -gt 1) {
-            $duplicates = @($keyLineIndexes | Select-Object -Skip 1 | Sort-Object -Descending)
-            foreach ($duplicate in $duplicates) { $Lines.RemoveAt([int]$duplicate) }
-        }
-    } else {
-        $Lines.Insert($end, (' ' * $childIndent + $Key + ': ' + $Value))
+    if ($matches.Count -gt 0) {
+        $first = [int]$matches[0]
+        $prefix = [regex]::Match($lines[$first], '^([ \t]*' + [regex]::Escape($Key) + '[ \t]*:[ \t]*)').Groups[1].Value
+        $lines[$first] = $prefix + $Value
+        if ($matches.Count -gt 1) { foreach ($duplicate in @($matches | Select-Object -Skip 1 | Sort-Object -Descending)) { $lines.RemoveAt([int]$duplicate) } }
     }
+    else {
+        $newLine = (' ' * $expectedIndent) + $Key + ': ' + $Value
+        if ([string]::IsNullOrEmpty($Section)) { $lines.Add($newLine) } else { $lines.Insert($end, $newLine) }
+    }
+    return [string]::Join($newline, $lines.ToArray())
 }
 
-Set-DirectYamlKey -Lines $lines -Section 'bedrock' -Key 'port' -Value '19132'
-Set-DirectYamlKey -Lines $lines -Section 'remote' -Key 'auth-type' -Value 'floodgate' -CreateSection -DefaultChildren @('address: auto','port: 25565','auth-type: floodgate')
-$nextGeyser = [string]::Join($newline, $lines.ToArray())
+$geyserBody = [IO.File]::ReadAllText($geyserPath).TrimStart([char]0xFEFF)
+$floodgateBody = [IO.File]::ReadAllText($floodgatePath).TrimStart([char]0xFEFF)
+$nextGeyser = Set-YamlScalar -Body $geyserBody -Section 'bedrock' -Key 'port' -Value '19132'
+$nextGeyser = Set-YamlScalar -Body $nextGeyser -Section 'remote' -Key 'auth-type' -Value 'floodgate'
+# EduFloodgate v2.2.5-edu.13 supports this root-level proxy option.
+$nextFloodgate = Set-YamlScalar -Body $floodgateBody -Key 'send-floodgate-data' -Value 'true'
 
-# Configuration Floodgate du proxy.
-$floodCandidates = @()
-Get-ChildItem -LiteralPath $proxyPlugins -Filter 'config.yml' -File -Recurse | ForEach-Object {
-    $raw = [IO.File]::ReadAllText($_.FullName).TrimStart([char]0xFEFF)
-    if ([regex]::IsMatch($raw, '(?m)^send-floodgate-data[ \t]*:')) { $floodCandidates += [pscustomobject]@{ Path = $_.FullName; Body = $raw } }
-}
-if ($floodCandidates.Count -ne 1) { throw "Configuration Floodgate absente ou ambigue : $($floodCandidates.Count) fichier(s) candidat(s)." }
-$floodPath = $floodCandidates[0].Path
-$floodBody = $floodCandidates[0].Body
-$floodRegex = '(?m)^([ \t]*send-floodgate-data[ \t]*:[ \t]*)[^\r\n]*$'
-if ([regex]::Matches($floodBody, $floodRegex).Count -ne 1) { throw 'Cle send-floodgate-data absente ou ambigue dans Floodgate.' }
-$nextFlood = [regex]::Replace($floodBody, $floodRegex, '$1true', 1)
-
-$keyCandidates = @(Get-ChildItem -LiteralPath $proxyPlugins -Filter 'key.pem' -File -Recurse)
-if ($keyCandidates.Count -ne 1) { throw "Cle Floodgate absente ou ambigue : $($keyCandidates.Count) fichier(s). Lance Velocity une fois puis arrete-le." }
-$keyPath = $keyCandidates[0].FullName
 $targets = @()
 foreach ($server in @('Lobby', 'SMP')) {
-    $folder = Join-Path $root "$server/plugins"
-    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { throw "Backend absent : $folder" }
-    $targets += [pscustomobject]@{ Server = $server; Path = Join-Path $folder 'floodgate/key.pem' }
+    $backendPlugins = Join-Path $root "$server/plugins"
+    if (-not (Test-Path -LiteralPath $backendPlugins -PathType Container)) { throw "Dossier plugins du backend absent : $backendPlugins" }
+    $targets += [pscustomobject]@{ Server = $server; Config = Join-Path $backendPlugins 'floodgate/config.yml'; Key = Join-Path $backendPlugins 'floodgate/key.pem' }
 }
-
 $backup = Join-Path $root ('Sauvegardes/Edu-config-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($backup) | Out-Null
 Copy-Item -LiteralPath $geyserPath -Destination (Join-Path $backup 'geyser-config.yml')
-Copy-Item -LiteralPath $floodPath -Destination (Join-Path $backup 'floodgate-config.yml')
-Copy-Item -LiteralPath $keyPath -Destination (Join-Path $backup 'key.pem')
-
+Copy-Item -LiteralPath $floodgatePath -Destination (Join-Path $backup 'floodgate-config.yml')
+Copy-Item -LiteralPath $keyPath -Destination (Join-Path $backup 'velocity-key.pem')
+foreach ($target in $targets) {
+    if (Test-Path -LiteralPath $target.Config) { Copy-Item -LiteralPath $target.Config -Destination (Join-Path $backup ($target.Server + '-floodgate-config.yml')) }
+    if (Test-Path -LiteralPath $target.Key) { Copy-Item -LiteralPath $target.Key -Destination (Join-Path $backup ($target.Server + '-key.pem')) }
+}
 $utf8 = [System.Text.UTF8Encoding]::new($false)
-function Write-Atomic {
-    param([string]$Path, [string]$Body)
-    $temp = $Path + '.larry-new'
-    try {
-        [IO.File]::WriteAllText($temp, $Body, $utf8)
-        Move-Item -LiteralPath $temp -Destination $Path -Force
-    } finally {
-        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force }
-    }
+function Write-ConfigAtomically {
+    param([string]$Path,[string]$Body)
+    $temporary = $Path + '.larry-new'
+    try { [IO.File]::WriteAllText($temporary, $Body, $utf8); Move-Item -LiteralPath $temporary -Destination $Path -Force }
+    finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
 }
 try {
-    Write-Atomic -Path $geyserPath -Body $nextGeyser
-    Write-Atomic -Path $floodPath -Body $nextFlood
-    $keyHash = (Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash
+    if ($geyserBody -cne $nextGeyser) { Write-ConfigAtomically -Path $geyserPath -Body $nextGeyser }
+    if ($floodgateBody -cne $nextFloodgate) { Write-ConfigAtomically -Path $floodgatePath -Body $nextFloodgate }
+    $expectedHash = (Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash
     foreach ($target in $targets) {
-        $targetDirectory = [IO.Path]::GetDirectoryName($target.Path)
-        [IO.Directory]::CreateDirectory($targetDirectory) | Out-Null
-        Copy-Item -LiteralPath $keyPath -Destination $target.Path -Force
-        if ((Get-FileHash -LiteralPath $target.Path -Algorithm SHA256).Hash -ne $keyHash) { throw "Copie de la cle Floodgate invalide pour $($target.Server)." }
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target.Key)) | Out-Null
+        if (-not (Test-Path -LiteralPath $target.Key) -or (Get-FileHash -LiteralPath $target.Key -Algorithm SHA256).Hash -ne $expectedHash) {
+            Copy-Item -LiteralPath $keyPath -Destination $target.Key -Force
+        }
+        if ((Get-FileHash -LiteralPath $target.Key -Algorithm SHA256).Hash -ne $expectedHash) { throw "La cle EduFloodgate copiee sur $($target.Server) ne correspond pas a celle de Velocity." }
     }
-} catch {
-    Write-Warning "Configuration interrompue. Sauvegarde disponible : $backup"
-    throw
+    $verifiedFloodgate = [IO.File]::ReadAllText($floodgatePath)
+    if ([regex]::Matches($verifiedFloodgate, '(?m)^send-floodgate-data[ \t]*:[ \t]*true[ \t]*$').Count -ne 1) {
+        throw 'Verification finale echouee : send-floodgate-data doit apparaitre exactement une fois avec la valeur true.'
+    }
 }
-Write-Host 'Configuration Geyser/Floodgate terminee.'
-Write-Host 'Bedrock : UDP 19132. Authentification : Floodgate.'
+catch { Write-Warning "Configuration interrompue. Les fichiers precedents sont sauvegardes dans : $backup"; throw }
+Write-Host 'Configuration Geyser/EduFloodgate terminee.'
+Write-Host 'Bedrock : UDP 19132 ; remote.auth-type : floodgate.'
+Write-Host 'EduFloodgate : send-floodgate-data: true (une seule entree).'
+Write-Host 'Cle privee EduFloodgate identique sur Velocity, Lobby et SMP (SHA256 verifie).'
 Write-Host "Sauvegarde : $backup"
-Write-Host 'Demarre Lobby, SMP, puis Velocity.'
+Write-Host 'Redemarre Lobby, SMP et Velocity. La connexion Education doit encore etre testee en jeu.'
