@@ -173,10 +173,13 @@ if ($portIndexes.Count -gt 0) {
     $prefix = [regex]::Match($geyserLines[$firstPort], '^([ \t]+port[ \t]*:[ \t]*)').Groups[1].Value
     $geyserLines[$firstPort] = $prefix + '19132'
     if ($portIndexes.Count -gt 1) {
+        $lineList = [System.Collections.Generic.List[string]]::new()
+        foreach ($line in $geyserLines) { $lineList.Add($line) }
         $removeIndexes = @($portIndexes | Select-Object -Skip 1 | Sort-Object -Descending)
         foreach ($removeIndex in $removeIndexes) {
-            $geyserLines = @($geyserLines[0..($removeIndex - 1)] + $geyserLines[($removeIndex + 1)..($geyserLines.Length - 1)])
+            $lineList.RemoveAt([int]$removeIndex)
         }
+        $geyserLines = $lineList.ToArray()
     }
 } else {
     $updatedLines = [System.Collections.Generic.List[string]]::new()
