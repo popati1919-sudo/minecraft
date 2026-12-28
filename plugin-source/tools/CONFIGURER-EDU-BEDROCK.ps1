@@ -70,23 +70,118 @@ for ($i = $sectionStart; $i -lt $geyserLines.Length; $i++) {
 }
 
 $portIndexes = @()
+$expectedChildIndent = $bedrockIndent + 2
 for ($i = $sectionStart; $i -lt $sectionEnd; $i++) {
-    if ($geyserLines[$i] -match '^([ \t]+)port[ \t]*:[ \t]*[^\r\n]*$') {
-        $indent = [regex]::Match($geyserLines[$i], '^[ \t]*').Value.Length
-        if ($indent -gt $bedrockIndent) { $portIndexes += $i }
+    if ($geyserLines[$i] -match '^([ \t]+)port[ \t]*:[ \t]*[^\r\n]*
+
+$nextGeyser = [string]::Join($newline, $geyserLines)
+$authRegex = '(?m)^([ \t]*auth-type[ \t]*:[ \t]*)[^\r\n]*$'
+if ([regex]::Matches($nextGeyser, $authRegex).Count -ne 1) {
+    throw 'auth-type absent ou ambigu dans la configuration Geyser.'
+}
+$nextGeyser = [regex]::Replace($nextGeyser, $authRegex, '$1floodgate', 1)
+
+# Active l'envoi des donnees Floodgate sur la configuration Floodgate du proxy.
+$floodCandidates = @()
+Get-ChildItem -LiteralPath $proxyPlugins -Filter 'config.yml' -File -Recurse | ForEach-Object {
+    $body = [IO.File]::ReadAllText($_.FullName)
+    if ([regex]::IsMatch($body, '(?m)^send-floodgate-data[ \t]*:')) {
+        $floodCandidates += [pscustomobject]@{ Path = $_.FullName; Body = $body.TrimStart([char]0xFEFF) }
     }
 }
-if ($portIndexes.Count -gt 1) {
-    throw 'Plusieurs clés port détectées dans la section bedrock; aucune modification appliquée.'
+if ($floodCandidates.Count -ne 1) {
+    throw "Configuration Floodgate absente ou ambigue : $($floodCandidates.Count) candidat(s)."
 }
-if ($portIndexes.Count -eq 1) {
-    $lineIndex = $portIndexes[0]
-    $prefix = [regex]::Match($geyserLines[$lineIndex], '^([ \t]+port[ \t]*:[ \t]*)').Groups[1].Value
-    $geyserLines[$lineIndex] = $prefix + '19132'
+$floodPath = $floodCandidates[0].Path
+$floodBody = $floodCandidates[0].Body
+$floodRegex = '(?m)^([ \t]*send-floodgate-data[ \t]*:[ \t]*)[^\r\n]*$'
+if ([regex]::Matches($floodBody, $floodRegex).Count -ne 1) {
+    throw 'send-floodgate-data absent ou ambigu.'
+}
+$nextFlood = [regex]::Replace($floodBody, $floodRegex, '$1true', 1)
+
+$keyCandidates = @(Get-ChildItem -LiteralPath $proxyPlugins -Filter 'key.pem' -File -Recurse)
+if ($keyCandidates.Count -ne 1) {
+    throw "Cle Floodgate absente ou ambigue dans Velocity/plugins : $($keyCandidates.Count) fichier(s)."
+}
+$keyPath = $keyCandidates[0].FullName
+
+$targets = @()
+foreach ($server in @('Lobby', 'SMP')) {
+    $folder = Join-Path $root "$server/plugins"
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+        throw "Backend absent : $folder"
+    }
+    $targets += [pscustomobject]@{
+        Server = $server
+        Path = Join-Path $folder 'floodgate/key.pem'
+    }
+}
+
+$backup = Join-Path $root ('Sauvegardes/Edu-config-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($backup) | Out-Null
+Copy-Item -LiteralPath $geyserPath -Destination (Join-Path $backup 'geyser-config.yml')
+Copy-Item -LiteralPath $floodPath -Destination (Join-Path $backup 'floodgate-config.yml')
+Copy-Item -LiteralPath $keyPath -Destination (Join-Path $backup 'key.pem')
+
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+function Write-Atomic([string]$Path, [string]$Body) {
+    $temporaryPath = $Path + '.larry-new'
+    try {
+        [IO.File]::WriteAllText($temporaryPath, $Body, $utf8)
+        Move-Item -LiteralPath $temporaryPath -Destination $Path -Force
+    }
+    finally {
+        if (Test-Path -LiteralPath $temporaryPath) {
+            Remove-Item -LiteralPath $temporaryPath -Force
+        }
+    }
+}
+
+try {
+    Write-Atomic -Path $geyserPath -Body $nextGeyser
+    Write-Atomic -Path $floodPath -Body $nextFlood
+
+    $keyHash = (Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash
+    foreach ($target in $targets) {
+        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target.Path)) | Out-Null
+        Copy-Item -LiteralPath $keyPath -Destination $target.Path -Force
+        if ((Get-FileHash -LiteralPath $target.Path -Algorithm SHA256).Hash -ne $keyHash) {
+            throw "Cle Floodgate copiee incorrectement vers $($target.Server)."
+        }
+    }
+}
+catch {
+    Write-Warning "Configuration interrompue. Sauvegarde disponible : $backup"
+    throw
+}
+
+Write-Host 'EduGeyser et EduFloodgate configures sur le proxy Velocity principal.'
+Write-Host 'Un seul proxy doit ecouter sur UDP 19132.'
+Write-Host "Sauvegarde : $backup"
+Write-Host 'Demarre Lobby, SMP, puis Velocity. Teste les connexions Bedrock et Education.'
+) {
+        $indent = [regex]::Match($geyserLines[$i], '^[ \t]*').Value.Length
+        # Seules les cles port directement sous bedrock sont concernees.
+        # Les eventuelles cles port de sous-sections YAML ne sont pas le port Bedrock.
+        if ($indent -eq $expectedChildIndent) { $portIndexes += $i }
+    }
+}
+if ($portIndexes.Count -gt 0) {
+    # Normalise aussi les anciennes configurations contenant des doublons directs.
+    $firstPort = $portIndexes[0]
+    $prefix = [regex]::Match($geyserLines[$firstPort], '^([ \t]+port[ \t]*:[ \t]*)').Groups[1].Value
+    $geyserLines[$firstPort] = $prefix + '19132'
+    if ($portIndexes.Count -gt 1) {
+        $removeIndexes = @($portIndexes | Select-Object -Skip 1 | Sort-Object -Descending)
+        foreach ($removeIndex in $removeIndexes) {
+            $geyserLines = @($geyserLines[0..($removeIndex - 1)] + $geyserLines[($removeIndex + 1)..($geyserLines.Length - 1)])
+        }
+    }
 } else {
     $updatedLines = [System.Collections.Generic.List[string]]::new()
     foreach ($line in $geyserLines) { $updatedLines.Add($line) }
-    $updatedLines.Insert($sectionStart, (' ' * ($bedrockIndent + 2) + 'port: 19132'))
+    $updatedLines.Insert($sectionStart, (' ' * $expectedChildIndent + 'port: 19132'))
     $geyserLines = $updatedLines.ToArray()
 }
 
