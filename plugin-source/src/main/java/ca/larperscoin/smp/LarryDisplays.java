@@ -1,6 +1,11 @@
 package ca.larperscoin.smp;
 
 import java.util.*;
+import java.nio.file.*;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.event.inventory.*;
 import java.lang.reflect.*;
 import org.bukkit.*;
 import org.bukkit.command.*;
@@ -35,6 +40,83 @@ final class LarryDisplays implements Listener, CommandExecutor {
         if(plugin.getConfig().getBoolean("network.auth-only",false))return;
         for(World world:Bukkit.getWorlds()) for(TextDisplay d:world.getEntitiesByClass(TextDisplay.class)) track(d);
         Bukkit.getScheduler().runTaskTimer(plugin,this::refresh,40L,600L);
+    }
+
+    private final Map<String,Bag> bags=new HashMap<>();
+
+    private static final class Bag implements InventoryHolder {
+        final String name;
+        final Inventory inventory;
+        Bag(String name){
+            this.name=name;
+            this.inventory=Bukkit.createInventory(this,36,Component.text("[Bot] "+name));
+        }
+        @Override public Inventory getInventory(){return inventory;}
+    }
+
+    List<String> botNames(){return List.copyOf(bots.keySet());}
+
+    private Path file(String name){
+        // Only names already validated by /fakeplayer ajouter reach the filesystem.
+        return plugin.getDataFolder().toPath().resolve("bot-inventories").resolve("bot-"+name+".dat");
+    }
+
+    boolean openInventory(Player viewer,String input){
+        String name=input.toLowerCase(Locale.ROOT);
+        if(!bots.containsKey(name))return false;
+        if(!plugin.authenticatedPlayer(viewer)||!viewer.hasPermission("larpers.staff")&&!plugin.isLpcAdmin(viewer)){
+            viewer.sendMessage("Permission insuffisante.");return true;
+        }
+        Bag bag=bags.get(name);
+        if(bag==null){
+            bag=new Bag(name);
+            Path source=file(name);
+            try{
+                if(!Files.notExists(source)){
+                    ItemStack[] contents=ItemStack.deserializeItemsFromBytes(Files.readAllBytes(source));
+                    if(contents.length!=36)throw new java.io.IOException("Taille inattendue");
+                    bag.inventory.setContents(contents);
+                }
+            }catch(Exception error){
+                plugin.getLogger().severe("Inventaire bot "+name+" illisible : "+error);
+                viewer.sendMessage("Chargement impossible. Inventaire conservé sans modification.");
+                return true;
+            }
+            bags.put(name,bag);
+        }
+        viewer.openInventory(bag.inventory);
+        if(!plugin.isLpcAdmin(viewer))viewer.sendMessage("Consultation seulement.");
+        return true;
+    }
+
+    private boolean save(Bag bag){
+        Path target=file(bag.name);
+        Path temp=target.resolveSibling(target.getFileName()+".tmp");
+        try{
+            Files.createDirectories(target.getParent());
+            Files.write(temp,ItemStack.serializeItemsAsBytes(bag.inventory.getContents()));
+            try{Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
+            catch(AtomicMoveNotSupportedException ex){Files.move(temp,target,StandardCopyOption.REPLACE_EXISTING);}
+            return true;
+        }catch(Exception error){
+            plugin.getLogger().severe("Échec de sauvegarde de l'inventaire bot "+bag.name+" : "+error);
+            return false;
+        }
+    }
+
+    private boolean editable(InventoryInteractEvent event){
+        if(!(event.getView().getTopInventory().getHolder() instanceof Bag bag))return true;
+        return bags.get(bag.name)==bag && bots.containsKey(bag.name)
+            && event.getWhoClicked() instanceof Player p && plugin.isLpcAdmin(p) && plugin.authenticatedPlayer(p);
+    }
+
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void click(InventoryClickEvent event){if(!editable(event))event.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void drag(InventoryDragEvent event){if(!editable(event))event.setCancelled(true);}
+    @EventHandler public void close(InventoryCloseEvent event){
+        if(event.getInventory().getHolder() instanceof Bag bag && bags.get(bag.name)==bag && !save(bag))
+            event.getPlayer().sendMessage("Échec de sauvegarde du bot. Vérifie le journal du serveur.");
     }
 
     private void track(TextDisplay d) {
@@ -128,13 +210,21 @@ final class LarryDisplays implements Listener, CommandExecutor {
     private boolean remove(String name) {
         Mannequin m=bots.remove(name);
         if(m==null)return false;
+        Bag bag=bags.get(name);
+        if(bag!=null){
+            for(var viewer:List.copyOf(bag.inventory.getViewers()))viewer.closeInventory();
+            if(save(bag))bags.remove(name);
+        }
         if(m.isValid())m.remove();
         for(Player viewer:Bukkit.getOnlinePlayers())try{Tab.send(viewer,Tab.remove(m));}
         catch(Exception ex){plugin.getLogger().warning("Retrait TAB "+ex);}
         return true;
     }
 
-    void shutdown(){for(String name:List.copyOf(bots.keySet()))remove(name);}
+    void shutdown(){
+        for(String name:List.copyOf(bots.keySet()))remove(name);
+        for(Bag bag:List.copyOf(bags.values()))if(save(bag))bags.remove(bag.name);
+    }
 
     // Paper 26.4.1, Mojang mappings. No synthetic login or modification of server counts.
     private static final class Tab {

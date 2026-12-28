@@ -109,7 +109,7 @@ commands:
     description: Invisibilité du staff
     permission: larpers.staff
   invsee:
-    description: Voir l'inventaire d'un joueur
+    description: Consulter un joueur ou un bot et modifier les inventaires de bots en tant qu’admin
     permission: larpers.staff
   freeze:
     description: Immobiliser un joueur

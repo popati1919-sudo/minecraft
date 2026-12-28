@@ -673,7 +673,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                     }
                     Player target = Bukkit.getPlayerExact(args[0]);
                     if (target == null) {
-                        reply(sender, "Ce joueur doit être connecté.");
+                        if(!openBotInventory(viewer,args[0]))reply(sender, "Joueur ou bot introuvable.");
                         return true;
                     }
                     openInvsee(viewer, target);
@@ -920,6 +920,14 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
             reply(sender, "Une erreur est survenue. Consulte la console.");
             return true;
         }
+    }
+
+    boolean openBotInventory(Player viewer,String name){
+        return displays!=null && displays.openInventory(viewer,name);
+    }
+
+    List<String> botNames(){
+        return displays==null?List.of():displays.botNames();
     }
 
     void openInvsee(Player viewer, Player target) {
@@ -1223,7 +1231,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (command.getName().equalsIgnoreCase("invsee") && args.length == 1 && isStaff(sender)) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            return Bukkit.getOnlinePlayers().stream().map(Player::getName)
+            return java.util.stream.Stream.concat(Bukkit.getOnlinePlayers().stream().map(Player::getName),botNames().stream())
                     .filter(n -> n.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();
         }
         if (command.getName().equalsIgnoreCase("eco") && args.length == 1 && sender.hasPermission("larpers.admin")) {

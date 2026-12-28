@@ -650,7 +650,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 case "invsee" -> {
                     if(!staff(sender)){msg(sender,"Permission insuffisante.");return true;}
                     if(a.length!=1){msg(sender,"Usage : /invsee <joueur>");return true;}
-                    Player t=Bukkit.getPlayerExact(a[0]); Player p=player(sender); if(p!=null){if(t==null)msg(p,"Joueur introuvable ou hors ligne.");else core.openInvsee(p,t);} return true;
+                    Player t=Bukkit.getPlayerExact(a[0]); Player p=player(sender); if(p!=null){if(t!=null)core.openInvsee(p,t);else if(!core.openBotInventory(p,a[0]))msg(p,"Joueur ou bot introuvable.");} return true;
                 }
                 case "staffchat" -> {
                     if(!staff(sender)){msg(sender,"Permission insuffisante.");return true;}
@@ -3064,7 +3064,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     else if(n==5&&first.equals("market")&&second.equals("move"))choices=AISLES;
                 }
             }
-            case "rank","freeze","invsee" -> {if(n==1&&(cmd.equals("rank")?admin:staff))choices=tabPlayers(s,false);}
+            case "rank","freeze","invsee" -> {
+                if(n==1&&(cmd.equals("rank")?admin:staff)){
+                    var targets=new ArrayList<>(tabPlayers(s,false));
+                    if(cmd.equals("invsee"))targets.addAll(core.botNames());
+                    choices=targets;
+                }
+            }
             case "ac" -> {if(ac){if(n==1)choices=admin?List.of("help","status","alerts","info","top","log","reset","reload"):List.of("help","status","alerts","info","top","log");else if(n==2&&(first.equals("info")||admin&&first.equals("reset")))choices=tabPlayers(s,false);}}
             case "modo" -> {if(n==1&&staff)choices=List.of("help");}
             case "tp" -> {if(n==1&&(p!=null&&staff&&watch.active(p)||s.hasPermission("minecraft.command.teleport")))choices=tabPlayers(s,true);}

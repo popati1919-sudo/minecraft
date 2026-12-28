@@ -165,9 +165,10 @@ Les commandes suivantes nécessitent un administrateur en jeu sur le SMP avec `l
 | /holo actualiser | Actualise les classements chargés. |
 | /fakeplayer ajouter AlexTest | Place un mannequin et une entrée [Bot] dans le TAB du SMP. Maximum de 20, noms de 3 à 16 caractères alphanumériques ou soulignés. |
 | /fakeplayer retirer AlexTest | Retire le mannequin et son entrée. |
+| /invsee AlexTest | Ouvre les 36 cases du bot actif. Les administrateurs peuvent déposer et retirer des objets. Les modérateurs peuvent consulter. |
 | /fakeplayer liste | Affiche les bots actifs. |
 | /fakeplayer vider | Retire tous les bots. |
 
-Les mannequins disparaissent au déchargement de la zone, au redémarrage ou si leur pseudo est repris par un vrai joueur. Aucun compte, inventaire joueur, solde ou accès au proxy n’est créé. Tester le TAB sur deux clients, y compris une connexion après la création, puis vérifier la suppression. Le rendu Bedrock et Education dépend du pont.
+Les mannequins disparaissent au déchargement de la zone, au redémarrage ou si leur pseudo est repris par un vrai joueur. Les objets sont enregistrés à la fermeture dans `plugins/LarpersCoin/bot-inventories/` sur le SMP. Recréer un bot du même nom restaure son contenu, même après redémarrage. Un vrai joueur du même nom ne reçoit jamais les objets du bot. Aucun compte, solde ou accès au proxy n’est créé. Tester le TAB sur deux clients, y compris une connexion après la création, puis vérifier la suppression. Le rendu Bedrock et Education dépend du pont.
 
 Le seul groupe de modération créé est `modo`. Pour les installations existantes, conserver une sauvegarde LuckPerms et vérifier les héritages et permissions personnalisées de l’ancien groupe `moderator` avant de transférer ses membres. Les scripts ne suppriment aucun groupe en production.
