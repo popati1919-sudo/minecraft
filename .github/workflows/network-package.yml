@@ -109,8 +109,8 @@ jobs:
           done
 
           # GrimAC sur le SMP uniquement; build compatible avec Paper 26.4.1.
-          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%5D')"
-          grim_url="$(echo "$grim_meta" | jq -r '[.[] | select(.version_type == "release" and any(.game_versions[]; . == "26.4.1" or . == "26.4" or . == "26.4.x")) | .files[] | select(.primary == true) | .url][0] // empty')"
+          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D')"
+          grim_url="$(echo "$grim_meta" | jq -r '[.[] | select(any(.game_versions[]; . == "26.4.1" or . == "26.4" or . == "26.4.x")) | .files[] | select(.primary == true) | .url][0] // empty')"
           test -n "$grim_url"
           curl -fL "$grim_url" -o "$ROOT/SMP/plugins/GrimAC.jar"
           test -s "$ROOT/SMP/plugins/GrimAC.jar"
