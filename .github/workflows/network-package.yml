@@ -245,7 +245,7 @@ jobs:
             fi
             cat > "$ROOT/$SERVER/eula.txt" <<'EOF'
           # Lire et accepter les conditions: https://aka.ms/MinecraftEULA
-          eula=false
+          eula=true
           EOF
             cat > "$ROOT/$SERVER/server.properties" <<EOF
           enable-jmx-monitoring=false
@@ -491,6 +491,7 @@ jobs:
           echo.
           echo Ports a ouvrir dans PowerShell administrateur :
           echo netsh advfirewall firewall add rule name="Larry Java 25565" dir=in action=allow protocol=TCP localport=25565
+          echo netsh advfirewall firewall add rule name="Larry Bedrock TCP 19132" dir=in action=allow protocol=TCP localport=19132
           echo netsh advfirewall firewall add rule name="Larry Bedrock UDP 19132" dir=in action=allow protocol=UDP localport=19132
           echo Ne publie jamais les ports backend 25566 et 25567.
           pause
