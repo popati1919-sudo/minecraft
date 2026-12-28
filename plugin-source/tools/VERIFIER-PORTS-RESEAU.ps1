@@ -1,8 +1,10 @@
 $ErrorActionPreference = 'Stop'
 $checks = @(
-    @{ Protocol='TCP'; Port=25565 },
-    @{ Protocol='TCP'; Port=19132 },
-    @{ Protocol='UDP'; Port=19132 }
+    @{ Protocol='TCP'; Port=25565; Name='Velocity Java public' },
+    @{ Protocol='TCP'; Port=25566; Name='Lobby backend local' },
+    @{ Protocol='TCP'; Port=25567; Name='SMP backend local' },
+    @{ Protocol='TCP'; Port=19132; Name='Bedrock/Education TCP' },
+    @{ Protocol='UDP'; Port=19132; Name='Bedrock/Education UDP' }
 )
 $busy = @()
 foreach ($check in $checks) {
@@ -12,16 +14,22 @@ foreach ($check in $checks) {
         $owners = @(Get-NetUDPEndpoint -LocalPort $check.Port -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)
     }
     foreach ($owner in $owners) {
-        $p = Get-CimInstance Win32_Process -Filter "ProcessId = $owner" -ErrorAction SilentlyContinue
-        $busy += [pscustomobject]@{ Protocol=$check.Protocol; Port=$check.Port; PID=$owner; CommandLine=$(if($p){$p.CommandLine}else{''}) }
+        $process = Get-CimInstance Win32_Process -Filter "ProcessId = $owner" -ErrorAction SilentlyContinue
+        $busy += [pscustomobject]@{
+            Protocol = $check.Protocol
+            Port = $check.Port
+            Service = $check.Name
+            PID = $owner
+            CommandLine = if ($process) { $process.CommandLine } else { '' }
+        }
     }
 }
 if ($busy.Count -gt 0) {
-    Write-Host 'DEMARRAGE ANNULE : un port public est deja utilise.' -ForegroundColor Red
-    $busy | Format-Table Protocol,Port,PID,CommandLine -Wrap
-    Write-Host 'Un seul Velocity principal doit ecouter sur 25565 et un seul Geyser sur 19132.'
-    Write-Host 'Arrete proprement l ancienne instance depuis sa console avant de relancer.'
+    Write-Host 'DEMARRAGE ANNULE : un port requis est deja utilise.' -ForegroundColor Red
+    $busy | Format-Table Protocol,Port,Service,PID,CommandLine -Wrap
+    Write-Host 'Arrete proprement l instance correspondante depuis sa console avant de relancer.'
     exit 1
 }
-Write-Host 'Ports TCP 25565, TCP 19132 et UDP 19132 disponibles.'
+Write-Host 'Ports libres : TCP 25565, 25566, 25567, 19132 et UDP 19132.'
+Write-Host 'Les ports 25566 et 25567 doivent rester locaux; ne les redirige jamais sur le routeur.'
 exit 0

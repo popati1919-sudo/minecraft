@@ -36,6 +36,10 @@ jobs:
         shell: pwsh
         run: ./plugin-source/tools/Test-EduConfig.ps1
 
+      - name: Valider les quatre lanceurs Windows du reseau
+        shell: pwsh
+        run: ./plugin-source/tools/Test-NetworkLaunchers.ps1
+
       - name: Installer Java 25
         uses: actions/setup-java@v4
         with:
@@ -416,116 +420,12 @@ jobs:
             port: 8765
           EOF
 
-          # Quatre lanceurs racine seulement.
-          cat > "$ROOT/REDEMARRER-SERVEUR.ps1" <<'EOF'
-          param([Parameter(Mandatory=$true)][ValidateSet("Lobby","SMP")][string]$Server)
-          $ErrorActionPreference = "Stop"
-          $root = Split-Path -Parent $MyInvocation.MyCommand.Path
-          $serverDir = Join-Path $root $Server
-          $eula = Join-Path $serverDir "eula.txt"
-          if (-not (Test-Path (Join-Path $serverDir "paper.jar")) -or -not (Test-Path $eula) -or -not (Select-String -Path $eula -Pattern "eula=true" -Quiet)) { Write-Host "Paper ou EULA manquant pour $Server."; exit 1 }
-          $marker = "-Dlarpers.server=$Server"
-          $running = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -match "^javaw?\.exe$" -and $_.CommandLine -and $_.CommandLine.Contains($marker) })
-          if ($running.Count -gt 1) { Write-Host "Plusieurs processus $Server detectes; annulation."; exit 1 }
-          if ($running.Count -eq 1) {
-            $shell = New-Object -ComObject WScript.Shell
-            if (-not $shell.AppActivate("Larry $Server")) { Write-Host "Console Larry $Server introuvable."; exit 1 }
-            Start-Sleep -Milliseconds 500
-            $shell.SendKeys("stop{ENTER}")
-            $pidToWait = [int]$running[0].ProcessId
-            $deadline = (Get-Date).AddSeconds(120)
-            do { Start-Sleep -Seconds 2; $stillRunning = Get-Process -Id $pidToWait -ErrorAction SilentlyContinue } while ($stillRunning -and (Get-Date) -lt $deadline)
-            if ($stillRunning) { Write-Host "Arret non confirme; aucun redemarrage force."; exit 1 }
-          }
-          $javaArgs = "-Dlarpers.server=$Server -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
-          Start-Process -FilePath $env:ComSpec -WorkingDirectory $serverDir -ArgumentList @("/k", "title Larry $Server && java $javaArgs")
-          Write-Host "$Server relance. Velocity et l'autre serveur restent actifs."
-          EOF
-
-          cat > "$ROOT/start.bat" <<'EOF'
-          @echo off
-          cd /d "%~dp0"
-          where java >nul 2>nul
-          if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
-          java -XshowSettings:properties -version 2>&1 | findstr /r /c:"java.specification.version = 25$" >nul
-          if errorlevel 1 (echo Java 25 doit etre selectionne dans PATH.& pause & exit /b 1)
-          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0VERIFIER-PORTS-RESEAU.ps1"
-          if errorlevel 1 (pause & exit /b 1)
-          for %%S in (Lobby SMP) do (
-            findstr /i /c:"eula=true" "%%S\eula.txt" >nul
-            if errorlevel 1 (echo EULA manquante pour %%S.& pause & exit /b 1)
-          )
-          start "Larry Lobby" cmd /k "cd /d ""%~dp0Lobby"" && java -Dlarpers.server=Lobby -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
-          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25566); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
-          if errorlevel 1 (echo Lobby ne repond pas sur 25566.& pause & exit /b 1)
-          start "Larry SMP" cmd /k "cd /d ""%~dp0SMP"" && java -Dlarpers.server=SMP -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
-          powershell -NoProfile -Command "$end=(Get-Date).AddMinutes(4); do { $c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',25567); exit 0 } catch { Start-Sleep -Seconds 1 } finally { $c.Dispose() } } while ((Get-Date) -lt $end); exit 1"
-          if errorlevel 1 (echo SMP ne repond pas sur 25567.& pause & exit /b 1)
-          start "Larry Velocity" cmd /k "cd /d ""%~dp0Velocity"" && java -Xms512M -Xmx1G -jar velocity.jar"
-          echo Reseau demarre. Java TCP 25565, Bedrock UDP 19132.
-          pause
-          EOF
-
-          cat > "$ROOT/restart.bat" <<'EOF'
-          @echo off
-          cd /d "%~dp0"
-          choice /c 120 /n /m "1. Redemarrer Lobby    2. Redemarrer SMP    0. Quitter "
-          if errorlevel 3 exit /b 0
-          if errorlevel 2 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server SMP
-          if errorlevel 1 if not errorlevel 2 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0REDEMARRER-SERVEUR.ps1" -Server Lobby
-          pause
-          EOF
-
-          cat > "$ROOT/configure.bat" <<'EOF'
-          @echo off
-          cd /d "%~dp0"
-          choice /c 120 /n /m "1. Initialiser Velocity (premier lancement)    2. Configurer Bedrock/Education    0. Quitter "
-          if errorlevel 3 exit /b 0
-          if errorlevel 2 goto configure
-          where java >nul 2>nul
-          if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
-          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0VERIFIER-PORTS-RESEAU.ps1"
-          if errorlevel 1 (pause & exit /b 1)
-          cd /d "%~dp0Velocity"
-          echo Attends la generation des fichiers Geyser et Floodgate, puis CTRL+C.
-          java -Xms512M -Xmx1G -jar velocity.jar
-          echo Relance configure.bat et choisis l'option 2 apres l'arret de Velocity.
-          pause
-          exit /b
-          :configure
-          powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CONFIGURER-EDU-BEDROCK.ps1"
-          if errorlevel 1 (echo Configuration impossible.& pause & exit /b 1)
-          pause
-          EOF
-
-          cat > "$ROOT/gestion.bat" <<'EOF'
-          @echo off
-          cd /d "%~dp0"
-          echo ===== GESTION LARRY SMP =====
-          echo Commandes LuckPerms a executer dans la console SMP :
-          echo lp creategroup admin
-          echo lp group admin permission set larpers.admin true
-          echo lp group admin permission set larpers.staff true
-          echo lp group admin permission set larpers.anticheat.use true
-          echo lp group admin permission set larpers.anticheat.alerts true
-          echo lp creategroup moderator
-          echo lp group moderator permission set larpers.staff true
-          echo lp group moderator permission set larpers.anticheat.mod true
-          echo lp group moderator permission set larpers.anticheat.use true
-          echo lp group moderator permission set larpers.anticheat.alerts true
-          echo.
-          echo Ports a ouvrir dans PowerShell administrateur :
-          echo netsh advfirewall firewall add rule name="Larry Java 25565" dir=in action=allow protocol=TCP localport=25565
-          echo netsh advfirewall firewall add rule name="Larry Bedrock TCP 19132" dir=in action=allow protocol=TCP localport=19132
-          echo netsh advfirewall firewall add rule name="Larry Bedrock UDP 19132" dir=in action=allow protocol=UDP localport=19132
-          echo Ne publie jamais les ports backend 25566 et 25567.
-          pause
-          EOF
-
-          for launcher in start.bat restart.bat configure.bat gestion.bat; do
-            test -s "$ROOT/$launcher" || { echo "Lanceur manquant: $launcher"; exit 1; }
-          done
-
+          # Les quatre lanceurs BAT et leur logique PowerShell sont versionnes dans le depot.
+          cp plugin-source/tools/network-launchers/start.bat "$ROOT/start.bat"
+          cp plugin-source/tools/network-launchers/restart.bat "$ROOT/restart.bat"
+          cp plugin-source/tools/network-launchers/configure.bat "$ROOT/configure.bat"
+          cp plugin-source/tools/network-launchers/gestion.bat "$ROOT/gestion.bat"
+          cp plugin-source/tools/network-launchers/REDEMARRER-SERVEUR.ps1 "$ROOT/REDEMARRER-SERVEUR.ps1"
           cp plugin-source/tools/CONFIGURER-EDU-BEDROCK.ps1 "$ROOT/"
           cp plugin-source/tools/VERIFIER-PORTS-RESEAU.ps1 "$ROOT/"
           cp plugin-source/tools/MAJ-PLUGIN.ps1 "$ROOT/"

@@ -1,7 +1,35 @@
 [CmdletBinding()]
-param([string]$Reseau = $PSScriptRoot)
+param(
+    [AllowNull()]
+    [AllowEmptyString()]
+    [string]$Reseau
+)
 $ErrorActionPreference = 'Stop'
-$root = (Resolve-Path -LiteralPath $Reseau).Path
+
+# Le chemin peut etre omis ou transmis vide par un ancien lanceur BAT.
+# Dans les deux cas, on utilise le dossier reel de ce script.
+if ([string]::IsNullOrWhiteSpace($Reseau)) {
+    $scriptFile = $PSCommandPath
+    if ([string]::IsNullOrWhiteSpace($scriptFile)) {
+        $scriptFile = $MyInvocation.MyCommand.Path
+    }
+    if ([string]::IsNullOrWhiteSpace($scriptFile)) {
+        throw 'Chemin du reseau absent. Relance configure.bat depuis le dossier LarrySMP-Network.'
+    }
+    $Reseau = Split-Path -Parent $scriptFile
+}
+
+$Reseau = [Environment]::ExpandEnvironmentVariables($Reseau.Trim().Trim([char]'"'))
+if ([string]::IsNullOrWhiteSpace($Reseau)) {
+    throw 'Le chemin du reseau est vide. Place CONFIGURER-EDU-BEDROCK.ps1 dans le dossier racine du reseau.'
+}
+if (-not (Test-Path -LiteralPath $Reseau -PathType Container)) {
+    throw "Dossier du reseau introuvable : <$Reseau>. Le chemin doit pointer vers LarrySMP-Network."
+}
+$root = (Get-Item -LiteralPath $Reseau -ErrorAction Stop).FullName
+if ([string]::IsNullOrWhiteSpace($root)) {
+    throw "Impossible de determiner le dossier racine du reseau a partir de <$Reseau>."
+}
 $proxyPlugins = Join-Path $root 'Velocity/plugins'
 $geyserPath = Join-Path $proxyPlugins 'Geyser-Velocity/config.yml'
 $floodgateDirectory = Join-Path $proxyPlugins 'floodgate'

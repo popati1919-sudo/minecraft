@@ -24,7 +24,13 @@ Le workflow **Package reseau complet Larry SMP (Velocity + Lobby + SMP)** produi
 - EduGeyser + EduFloodgate sur Velocity et EduFloodgate sur les backends.
 - Clé de forwarding Velocity, scripts Windows de démarrage, configuration Bedrock et ouverture du pare-feu.
 
-Dans GitHub, ouvre **Actions** puis **Package reseau complet Larry SMP (Velocity + Lobby + SMP)** et télécharge l'artefact `LarrySMP-Network`. Suis impérativement `LISEZ-MOI.txt` et exécute `CONFIGURER-RESEAU.bat` après le premier démarrage de Velocity. Les ports backend 25566/25567 ne doivent jamais être exposés à Internet.
+Dans GitHub, ouvre **Actions** puis **Package reseau complet Larry SMP (Velocity + Lobby + SMP)** et télécharge l'artefact `LarrySMP-Network`. Le ZIP contient exactement quatre lanceurs à sa racine :
+- `start.bat` : démarre Lobby, SMP puis Velocity après vérification de Java, des fichiers, des EULA et des ports.
+- `configure.bat` : option 1 initialise Velocity; option 2 configure Bedrock/Education et transmet explicitement le chemin du dossier, même si son nom contient des espaces.
+- `restart.bat` : redémarre séparément Lobby, SMP ou Velocity.
+- `gestion.bat` : affiche les commandes LuckPerms et configure le pare-feu Windows en mode administrateur.
+
+Utilise `configure.bat` après le premier démarrage de Velocity, puis `start.bat` pour lancer le réseau. Les ports backend 25566/25567 ne doivent jamais être exposés à Internet.
 
 Le pack est un déploiement initial: accepte l'EULA toi-même, configure la redirection des ports du routeur et teste une connexion Java premium, Java non premium et Bedrock avant l'ouverture publique.
 
