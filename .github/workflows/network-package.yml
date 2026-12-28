@@ -590,24 +590,32 @@ jobs:
           grep -Fx 'online-mode = false' package/LarrySMP-Network/Velocity/velocity.toml
           grep -Fx 'server-ip=127.0.0.1' package/LarrySMP-Network/SMP/server.properties
 
-      - name: Creer le ZIP reseau
+      - name: Vérifier le package réseau sans ZIP imbriqué
+        shell: bash
         run: |
-          cd package
-          zip -9 -qr ../LarrySMP-Network.zip LarrySMP-Network
-          bytes=$(stat -c%s ../LarrySMP-Network.zip)
-          echo "Taille du ZIP réseau : $bytes octets (maximum 300000000)"
-          if [ "$bytes" -gt 300000000 ]; then
-            echo '::error::Le ZIP réseau dépasse 300 Mo. Publication bloquée.'
+          set -euo pipefail
+          test -d package/LarrySMP-Network
+          if find package/LarrySMP-Network -type f -iname '*.zip' | grep -q .; then
+            echo '::error::Un ZIP imbriqué a été trouvé dans le package.'
             exit 1
           fi
-          unzip -tq ../LarrySMP-Network.zip
+          bytes=$(du -sb package/LarrySMP-Network | cut -f1)
+          echo "Taille du réseau : $bytes octets (maximum 300000000)"
+          if [ "$bytes" -gt 300000000 ]; then
+            echo '::error::Le réseau dépasse 300 Mo. Publication bloquée.'
+            exit 1
+          fi
+          test -s package/LarrySMP-Network/start.bat
+          test -s package/LarrySMP-Network/restart.bat
+          test -s package/LarrySMP-Network/configure.bat
+          test -s package/LarrySMP-Network/gestion.bat
 
       - name: Publier le ZIP
         id: upload
         uses: actions/upload-artifact@v4
         with:
           name: LarrySMP-Network
-          path: LarrySMP-Network.zip
+          path: package/LarrySMP-Network/
           compression-level: 0
           if-no-files-found: error
           retention-days: 90
