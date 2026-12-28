@@ -114,7 +114,8 @@ final class LarpersAuth implements Listener {
         plugin.saveConfig();
         boolean lobby=plugin.getConfig().getBoolean("network.auth-only",false);
         boolean network=lobby||plugin.getConfig().getBoolean("auth.proxy-authenticated",false);
-        queue=network?new NetworkQueue(plugin,file.toPath().toAbsolutePath().normalize().getParent().resolve("queue"),lobby,this::isAuthenticated,this::transferToSmp):null;
+        Path sharedQueue=file.toPath().toAbsolutePath().normalize().getParent().resolve("queue");
+        queue=network?new NetworkQueue(plugin,sharedQueue,lobby,this::isAuthenticated,this::transferToSmp):null;
         Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getScheduler().runTaskTimer(plugin, this::enforceRevokedAccounts, 20L, 20L);
     }
