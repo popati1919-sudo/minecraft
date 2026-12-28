@@ -1,5 +1,5 @@
 name: LarpersCoin
-version: 1.0.9
+version: 1.1.0
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
 api-version: '26.4.1'
@@ -12,7 +12,7 @@ commands:
     permission: larpers.admin
     usage: /holo creer | retirer | actualiser
   fakeplayer:
-    description: Mannequins temporaires dans le monde et le TAB du SMP
+    description: Gestion des mannequins dans le monde et le TAB du SMP
     permission: larpers.admin
     usage: /fakeplayer ajouter <nom> | retirer <nom> | liste | vider
   smp:
@@ -108,8 +108,12 @@ commands:
   vanish:
     description: Invisibilité du staff
     permission: larpers.staff
+  endersee:
+    description: Coffre de l’Ender en ligne ou hors ligne
+    aliases: [ecsee]
+    permission: larpers.staff
   invsee:
-    description: Consulter un joueur ou un bot et modifier les inventaires de bots en tant qu’admin
+    description: Inventaires de joueurs et de bots, édition réservée aux admins
     permission: larpers.staff
   freeze:
     description: Immobiliser un joueur

@@ -165,10 +165,35 @@ Les commandes suivantes nécessitent un administrateur en jeu sur le SMP avec `l
 | /holo actualiser | Actualise les classements chargés. |
 | /fakeplayer ajouter AlexTest | Place un mannequin et une entrée [Bot] dans le TAB du SMP. Maximum de 20, noms de 3 à 16 caractères alphanumériques ou soulignés. |
 | /fakeplayer retirer AlexTest | Retire le mannequin et son entrée. |
-| /invsee AlexTest | Ouvre les 36 cases du bot actif. Les administrateurs peuvent déposer et retirer des objets. Les modérateurs peuvent consulter. |
+| /invsee AlexTest | Ouvre le sac du bot actif. Les administrateurs peuvent déposer et retirer des objets. Les modérateurs peuvent consulter. |
 | /fakeplayer liste | Affiche les bots actifs. |
 | /fakeplayer vider | Retire tous les bots. |
 
-Les mannequins disparaissent au déchargement de la zone, au redémarrage ou si leur pseudo est repris par un vrai joueur. Les objets sont enregistrés à la fermeture dans `plugins/LarpersCoin/bot-inventories/` sur le SMP. Recréer un bot du même nom restaure son contenu, même après redémarrage. Un vrai joueur du même nom ne reçoit jamais les objets du bot. Aucun compte, solde ou accès au proxy n’est créé. Tester le TAB sur deux clients, y compris une connexion après la création, puis vérifier la suppression. Le rendu Bedrock et Education dépend du pont.
 
-Le seul groupe de modération créé est `modo`. Pour les installations existantes, conserver une sauvegarde LuckPerms et vérifier les héritages et permissions personnalisées de l’ancien groupe `moderator` avant de transférer ses membres. Les scripts ne suppriment aucun groupe en production.
+### Bots et équipement
+
+`/fakeplayer` ouvre le menu. Choisir un bot pour voir son inventaire, le rappeler, le faire suivre ou le soigner. Les mannequins portent la mention [Bot]. Ils ne réservent aucune place sur le proxy.
+
+| Commande | Effet |
+|---|---|
+| /fakeplayer skin AlexTest Notch | Demande le skin Java pour le mannequin |
+| /fakeplayer suivre AlexTest | Suit l’admin, y compris entre mondes. Suivi simple avec rappel à distance |
+| /fakeplayer stop AlexTest | Interrompt le suivi |
+| /fakeplayer ici AlexTest | Amène le bot dans le monde de l’admin |
+| /fakeplayer tp AlexTest | Téléporte l’admin au bot |
+| /fakeplayer saluer AlexTest | Anime le bras |
+| /fakeplayer frapper AlexTest | Demande quatre points de dégâts soumis aux protections locales |
+| /fakeplayer soin AlexTest | Restaure la vie |
+| /fakeplayer solde AlexTest | Affiche les Larry Coins du bot |
+| /fakeplayer donner AlexTest 100 | Crédite le compte virtuel par action administrative |
+| /fakeplayer reprendre AlexTest 50 | Débite le compte virtuel par action administrative |
+
+Dans le sac du bot, la première case alimente la main principale. Les cinq premières cases de la dernière ligne correspondent aux bottes, jambières, plastron, casque et main secondaire. Les quatre autres sont du rangement. L’équipement visible est une copie. La mort ne fait pas tomber le sac. Les objets persistent dans `bot-inventories/` et le solde est lié au nom du bot. Les bots actifs sont restaurés via `bots.yml` au démarrage. Recréer manuellement un bot retiré, mort ou déchargé. Les joueurs réels gardent la priorité sur leur pseudo.
+
+### Administration des inventaires
+
+- `/invsee Alex` affiche les 36 cases normales et cinq emplacements d’équipement.
+- `/endersee Alex` ou `/ecsee Alex` ouvre les 27 cases du coffre de l’Ender.
+- Le staff consulte. Les admins hors surveillance peuvent prendre une pile dans leur inventaire et cliquer à gauche sur une case de la cible pour échanger les piles.
+- Hors ligne, le pseudo doit être connu et le joueur doit avoir quitté le SMP au moins une fois avec cette version. Les fichiers de référence .base et les modifications .pending sont sous `plugins/LarpersCoin/invsee/`. Les changements sont comparés à la reconnexion. En cas de conflit, conserver les deux fichiers et examiner les journaux avant toute nouvelle intervention. Sauvegarder ensemble les données Paper et celles du plugin.
+- Tester avec un compte secondaire la déconnexion, le dépôt et le retrait, la reconnexion et le redémarrage. Vérifier aussi les accès refusés et le rendu du TAB sur chaque édition.

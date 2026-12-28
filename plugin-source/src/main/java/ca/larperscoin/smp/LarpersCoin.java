@@ -139,6 +139,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         if(getConfig().getBoolean("network.auth-only",false))voidLobby=new LarryLobby(this);
         auth = new LarpersAuth(this);
         features = new LarpersFeatures(this);
+        if(!getConfig().getBoolean("network.auth-only",false))inventoryAdmin=new LarryInventory(this);
         try {
             if (!dataFile.isFile() || !new File(getDataFolder(),"features.yml").isFile()) throw new IOException("Initialisation des fichiers incomplète");
             Path initialized=getDataFolder().toPath().resolve("data-initialized");
@@ -266,6 +267,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     @Override
     public void onDisable() {
+        if(inventoryAdmin!=null)inventoryAdmin.shutdown();
         if(displays!=null)displays.shutdown();
         if(travel!=null)travel.shutdown();
         if (features != null) features.shutdown();
@@ -563,6 +565,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         sender.sendMessage(ChatColor.GOLD + "[Larry] " + ChatColor.RESET + message);
     }
 
+    private LarryInventory inventoryAdmin;
+    boolean watching(Player p){return features!=null&&features.watching(p);}
     private LarryDisplays displays;
     String fortuneBoard(){
         StringBuilder result=new StringBuilder("§6§lTOP 10 §e• Larry Coins");
@@ -931,6 +935,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     }
 
     void openInvsee(Player viewer, Player target) {
+        if(inventoryAdmin!=null){inventoryAdmin.open(viewer,target,false);return;}
         Inventory menu = Bukkit.createInventory(new InvseeHolder(target.getUniqueId()), 54,
                 ChatColor.DARK_AQUA + "Inventaire: " + ChatColor.WHITE + target.getName());
         ItemStack[] contents = target.getInventory().getStorageContents();
