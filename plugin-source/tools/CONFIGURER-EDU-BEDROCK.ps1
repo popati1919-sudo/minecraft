@@ -83,7 +83,10 @@ $floodgateBody = [IO.File]::ReadAllText($floodgatePath).TrimStart([char]0xFEFF)
 $nextGeyser = Set-YamlScalar -Body $geyserBody -Section 'bedrock' -Key 'port' -Value '19132'
 $nextGeyser = Set-YamlScalar -Body $nextGeyser -Section 'remote' -Key 'auth-type' -Value 'floodgate'
 # EduFloodgate v2.2.5-edu.13 supports this root-level proxy option.
-$nextFloodgate = Set-YamlScalar -Body $floodgateBody -Key 'send-floodgate-data' -Value 'true'
+# Replace root-level entries directly; do not rely on line splitting for files without a final newline.
+$nextFloodgate = [regex]::Replace($floodgateBody, '(?m)^send-floodgate-data[ \t]*:[^\r\n]*(?:\r?\n|$)', '')
+$floodgateNewline = if ($floodgateBody.Contains(([string][char]13 + [char]10))) { [string][char]13 + [char]10 } else { [string][char]10 }
+$nextFloodgate = $nextFloodgate.TrimEnd([char]13, [char]10) + $floodgateNewline + 'send-floodgate-data: true' + $floodgateNewline
 
 $targets = @()
 foreach ($server in @('Lobby', 'SMP')) {
