@@ -1,3 +1,10 @@
+## 1.1.0 — Paper 26.4.1 compatibility work
+
+- Cible de compilation Paper API `26.4.1.build.+` et métadonnées `api-version: 26.4.1` (Java 25).
+- Les soldes et montants Larry principaux sont affichés en nombres entiers; les valeurs enregistrées et les calculs conservent leur précision interne.
+- Le workflow CI s'exécute aussi sur `larry-corrections` et nomme l'artefact `LarrySMP-Paper-26.4.1`.
+- Paper 26.4.1 étant encore en préversion beta au moment de cette modification, valider le résultat CI et les tests sur une copie avant toute mise à niveau du monde de production.
+
 # Journal des modifications
 
 ## 0.6.0 — Socle initial dans GitHub
