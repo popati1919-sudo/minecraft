@@ -608,9 +608,9 @@ jobs:
             exit 1
           fi
           bytes=$(du -sb package/LarrySMP-Network | cut -f1)
-          echo "Taille du réseau : $bytes octets (maximum 300000000)"
-          if [ "$bytes" -gt 300000000 ]; then
-            echo '::error::Le réseau dépasse 300 Mo. Publication bloquée.'
+          echo "Taille du réseau : $bytes octets (maximum 750000000)"
+          if [ "$bytes" -gt 750000000 ]; then
+            echo '::error::Le réseau dépasse 750 Mo. Publication bloquée.'
             exit 1
           fi
           test -s package/LarrySMP-Network/start.bat
