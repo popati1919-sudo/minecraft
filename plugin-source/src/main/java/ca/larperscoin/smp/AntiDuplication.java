@@ -8,6 +8,17 @@ import java.util.Arrays;
 final class AntiDuplication {
     static final long MAX_UNITS=100_000_000_000_000L;
     private AntiDuplication(){}
+
+    /** Return the first conflicting slot before applying any part of an offline edit. */
+    static int inventoryConflict(Object[] base,Object[] requested,Object[] current){
+        if(base.length!=requested.length||base.length!=current.length)
+            throw new IllegalArgumentException("Inventaires de tailles différentes");
+        for(int i=0;i<base.length;i++){
+            if(java.util.Objects.equals(base[i],requested[i]))continue;
+            if(!java.util.Objects.equals(base[i],current[i])&&!java.util.Objects.equals(requested[i],current[i]))return i;
+        }
+        return -1;
+    }
     static long units(double amount){
         if(!Double.isFinite(amount))throw new IllegalArgumentException("Non-finite amount");
         long result=BigDecimal.valueOf(amount).movePointRight(4).setScale(0,RoundingMode.HALF_UP).longValueExact();

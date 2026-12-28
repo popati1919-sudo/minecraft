@@ -1,11 +1,13 @@
-# Larry SMP SMP 26.3
+# Larry SMP 26.4.1
 
-Plugin Paper pour le serveur **Larry SMP SMP**, avec monnaie Larry et systèmes communautaires. Le dépôt contient le code source, les ressources, le script Windows et le workflow GitHub Actions.
+> **Migration 26.4.1 en test.** Les packs sélectionnent Paper stable en priorité, puis bêta pour cette même version. Tester sur une copie des mondes, comptes et configurations avant déploiement. Conserver le serveur précédent et sa sauvegarde complète pour le retour arrière.
+
+Plugin Paper pour le serveur **Larry SMP**, avec monnaie Larry et systèmes communautaires. Le dépôt contient le code source, les ressources, le script Windows et le workflow GitHub Actions.
 
 ## Cible
-- Minecraft Java avec Paper 26.3 / Java 25.
+- Minecraft Java avec Paper 26.4.1 / Java 25.
 - Compatibilité Bedrock et Education empaquetée avec **EduGeyser + EduFloodgate**.
-- Connexion Java premium vérifiée par Mojang/Microsoft; Bedrock via Floodgate, sans AuthMe.
+- Pack réseau avec authentification locale dans le Lobby et transfert moderne Velocity.
 - Gradle 9.2.1.
 - Aucune protection de terrain, aucun claim, aucun système VIP. Les commandes vanilla et sélecteurs vanilla ne sont pas remplacés.
 
@@ -24,13 +26,13 @@ Le workflow **Package reseau complet Larry SMP (Velocity + Lobby + SMP)** produi
 - EduGeyser + EduFloodgate sur Velocity et EduFloodgate sur les backends.
 - Clé de forwarding Velocity, scripts Windows de démarrage, configuration Bedrock et ouverture du pare-feu.
 
-Dans GitHub, ouvre **Actions** puis **Package reseau complet Larry SMP (Velocity + Lobby + SMP)** et télécharge l'artefact `LarrySMP-Network`. Suis impérativement `LISEZ-MOI.txt` et exécute `CONFIGURER-RESEAU.bat` après le premier démarrage de Velocity. Les ports backend 25566/25567 ne doivent jamais être exposés à Internet.
+Dans GitHub, ouvre **Actions** puis **Package reseau complet Larry SMP (Velocity + Lobby + SMP)** et télécharge l'artefact `LarrySMP-Network`. Suis impérativement `LISEZ-MOI.txt` et exécute `configure.bat (option 2)` après le premier démarrage de Velocity. Les ports backend 25566/25567 ne doivent jamais être exposés à Internet.
 
 Le pack est un déploiement initial: accepte l'EULA toi-même, configure la redirection des ports du routeur et teste une connexion Java premium, Java non premium et Bedrock avant l'ouverture publique.
 
 
 ## Compilation automatique
-Onglet **Actions** → workflow **Build Larry SMP**. L'artefact s'appelle `LarrySMP-Paper-26.3`.
+Onglet **Actions** → workflow **Build Larry SMP**. L'artefact s'appelle `LarrySMP-Paper-26.4.1`.
 
 ## Commandes incluses
 
@@ -94,7 +96,7 @@ Onglet **Actions** → workflow **Build Larry SMP**. L'artefact s'appelle `Larry
 Les soldes sont dans `plugins/LarpersCoin/data.yml`; clans, quêtes, coffre partagé et hôtel des ventes sont dans `plugins/LarpersCoin/features.yml`.
 
 ## État et limites à connaître
-Ce dépôt reste en développement et ne doit pas encore être considéré comme prêt pour la production. Les échanges, quêtes, niveaux/rôles de clans et hôtel des ventes ont une première implémentation côté code, mais les tests automatisés et les essais sur un vrai serveur Paper 26.3 ne sont pas encore confirmés. Les menus Larry utilisent une bordure commune et des recherches par chat compatibles avec Bedrock. Le menu primes et la recherche AH sont ajoutés dans la version 1.0.2. La version 1.0.3 ajoute le menu de loterie administrable et les préfixes de rang dans le chat et le tab. EduGeyser/EduFloodgate sont empaquetés automatiquement; les connexions Bedrock et hors-ligne doivent encore être testées sur le serveur réel.
+Ce dépôt reste en développement et ne doit pas encore être considéré comme prêt pour la production. Les échanges, quêtes, niveaux/rôles de clans et hôtel des ventes ont une première implémentation côté code, mais les tests automatisés et les essais sur un vrai serveur Paper 26.4.1 ne sont pas encore confirmés. Les menus Larry utilisent une bordure commune et des recherches par chat compatibles avec Bedrock. Le menu primes et la recherche AH sont ajoutés dans la version 1.0.2. La version 1.0.3 ajoute le menu de loterie administrable et les préfixes de rang dans le chat et le tab. EduGeyser/EduFloodgate sont empaquetés automatiquement; les connexions Bedrock et hors-ligne doivent encore être testées sur le serveur réel.
 
 Consulter [docs/STATUS.md](docs/STATUS.md) pour le suivi des fonctions, [docs/CONFIGURATION.md](docs/CONFIGURATION.md) pour les permissions et [CHANGELOG.txt](CHANGELOG.txt) pour les changements de la version 1.0.0.
 
@@ -113,11 +115,11 @@ Cette fonctionnalité doit encore réussir la compilation CI et être testée en
 
 ## Dashboard web administrateur (1.0.7)
 
-Le SMP démarre un dashboard intégré sur `127.0.0.1:8765` (HTTP local uniquement). Pour un accès public HTTPS, démarre le serveur puis lance `DEMARRER-DASHBOARD-HTTPS.bat` dans le dossier SMP/serveur: le script lance un tunnel Cloudflare et affiche une URL `https://...trycloudflare.com`. Garde cette URL et le jeton admin secrets; le tunnel reste actif tant que la fenêtre est ouverte. Le script télécharge `cloudflared.exe` depuis les publications officielles Cloudflare. Le jeton administrateur est généré au premier démarrage dans `plugins/LarpersCoin/web-admin.yml`; ne le publie jamais et ne l'envoie pas dans un salon public.
+Le SMP démarre un dashboard intégré sur `127.0.0.1:8765` (HTTP local uniquement). Pour un accès public HTTPS, démarre le serveur puis lance `DEMARRER-DASHBOARD-HTTPS.ps1` dans le dossier SMP/serveur: le script lance un tunnel Cloudflare et affiche une URL `https://...trycloudflare.com`. Garde cette URL et le jeton admin secrets; le tunnel reste actif tant que la fenêtre est ouverte. Le script télécharge `cloudflared.exe` depuis les publications officielles Cloudflare. Le jeton administrateur est généré au premier démarrage dans `plugins/LarpersCoin/web-admin.yml`; ne le publie jamais et ne l'envoie pas dans un salon public.
 
 Le dashboard affiche les joueurs connectés, leur ping, les alertes anti-triche et permet à un administrateur de réinitialiser un compte. La réinitialisation révoque le compte, expulse le joueur connecté et l'oblige à refaire `/register`. La commande en jeu `/admin reset <pseudo>` reste réservée à `larpers.admin` ou OP.
 
-Pour accéder au dashboard depuis Internet en HTTPS, démarre le serveur puis lance `DEMARRER-DASHBOARD-HTTPS.bat`. Le script ouvre un tunnel Cloudflare et affiche une URL publique `https://...trycloudflare.com`. Il utilise le dashboard local `127.0.0.1:8765`, sans exposer ce port sur le routeur ni modifier `web-admin.bind`. Garde l’URL et le jeton secrets; le tunnel reste actif tant que la fenêtre est ouverte.
+Pour accéder au dashboard depuis Internet en HTTPS, démarre le serveur puis lance `DEMARRER-DASHBOARD-HTTPS.ps1`. Le script ouvre un tunnel Cloudflare et affiche une URL publique `https://...trycloudflare.com`. Il utilise le dashboard local `127.0.0.1:8765`, sans exposer ce port sur le routeur ni modifier `web-admin.bind`. Garde l’URL et le jeton secrets; le tunnel reste actif tant que la fenêtre est ouverte.
 
 ## Anti-triche sans bannissement automatique
 
@@ -127,7 +129,7 @@ Les détections Speed, Fly, Reach et X-Ray suspect ajoutent des alertes et des �
 ## Compatibilité Java et anti-triche (1.0.8)
 
 Les ZIP générés installent automatiquement:
-- **ViaVersion 5.12.2** et **ViaBackwards 5.12.2** sur Lobby et SMP (et sur le serveur autonome), pour permettre aux clients Java de différentes versions prises en charge de rejoindre le serveur Paper 26.3.
+- **ViaVersion 5.13.2** et **ViaBackwards 5.13.2** sur Lobby et SMP (et sur le serveur autonome), pour permettre aux clients Java de différentes versions prises en charge de rejoindre le serveur Paper 26.4.1.
 - **GrimAC** sur le SMP (et sur le serveur autonome). GrimAC est compatible Paper et fournit les contrôles de mouvement, combat et paquets. Grim exempte les joueurs EduGeyser/EduFloodgate de ses contrôles; les joueurs Bedrock ne doivent donc pas être jugés sur les mêmes détections Java.
 - Le fichier `plugins/GrimAC/punishments.yml` est préinstallé avec uniquement `[alert]` et `[log]`: **aucun kick ou ban automatique** n'est configuré. Les alertes doivent être vérifiées par un membre du staff avant toute sanction.
 
@@ -135,7 +137,7 @@ Les ZIP générés installent automatiquement:
 
 Le dashboard du SMP (ou du serveur autonome) affiche les dernières lignes du journal et actualise les données toutes les 2 secondes. Il permet aussi d'envoyer une commande comme si elle était saisie dans la console serveur. Toutes les commandes sont exécutées avec les droits console: garde donc le jeton privé.
 
-Le dashboard écoute sur `http://127.0.0.1:8765` en local. Pour le publier sur `https://dashboard.larry-smp.ca`, utilise un tunnel Cloudflare nommé avec le hostname configuré vers `http://localhost:8765`, puis lance `DEMARRER-DASHBOARD-HTTPS.bat`. Le script envoie le lien sur Discord après le démarrage. Ne publie jamais directement le port 8765 en HTTP. Le webhook et le token Cloudflare sont saisis à chaque démarrage et ne sont pas enregistrés dans le dépôt.
+Le dashboard écoute sur `http://127.0.0.1:8765` en local. Pour le publier sur `https://dashboard.larry-smp.ca`, utilise un tunnel Cloudflare nommé avec le hostname configuré vers `http://localhost:8765`, puis lance `DEMARRER-DASHBOARD-HTTPS.ps1`. Le script envoie le lien sur Discord après le démarrage. Ne publie jamais directement le port 8765 en HTTP. Le webhook et le token Cloudflare sont saisis à chaque démarrage et ne sont pas enregistrés dans le dépôt.
 
 
 ## Minecraft Education Edition
@@ -149,3 +151,61 @@ Le réseau utilise **EduGeyser + EduFloodgate** sur Velocity. Le paquet autonome
 - Vérifie que la version installée de Minecraft Education figure dans les versions prises en charge par EduGeyser.
 
 Documentation: [EduGeyser](https://edugeyser.org/) · [Méthodes de connexion](https://edugeyser.org/wiki/geyser/education/connection-methods/) · [EduFloodgate](https://edugeyser.org/wiki/geyser/education/edufloodgate/).
+
+## Administration du SMP 26.4.1
+
+Le pack réseau fournit quatre scripts. Lancez `configure.bat` pour initialiser Velocity puis pour configurer le pont, `start.bat` pour démarrer le réseau, `restart.bat` pour relancer le Lobby ou le SMP et `gestion.bat` pour les groupes ou le pare-feu.
+
+Les commandes suivantes nécessitent un administrateur en jeu sur le SMP avec `larpers.admin`.
+
+| Commande | Effet |
+|---|---|
+| /holo creer | Place deux blocs au-dessus de vous le top 10 des fortunes. Il reste dans le monde et se met à jour toutes les 30 secondes. |
+| /holo retirer | Supprime le classement le plus proche à cinq blocs maximum. |
+| /holo actualiser | Actualise les classements chargés. |
+| /fakeplayer ajouter AlexTest | Place un mannequin et une entrée [Bot] dans le TAB du SMP. Maximum de 20, noms de 3 à 16 caractères alphanumériques ou soulignés. |
+| /fakeplayer retirer AlexTest | Retire le mannequin et son entrée. |
+| /invsee AlexTest | Ouvre le sac du bot actif. Les administrateurs peuvent déposer et retirer des objets. Les modérateurs peuvent consulter. |
+| /fakeplayer liste | Affiche les bots actifs. |
+| /fakeplayer vider | Retire tous les bots. |
+
+
+### Bots et équipement
+
+`/fakeplayer` ouvre le menu. Choisir un bot pour voir son inventaire, le rappeler, le faire suivre ou le soigner. Les mannequins portent la mention [Bot]. Ils ne réservent aucune place sur le proxy.
+
+| Commande | Effet |
+|---|---|
+| /fakeplayer skin AlexTest Notch | Demande le skin Java pour le mannequin |
+| /fakeplayer suivre AlexTest | Suit l’admin, y compris entre mondes. Suivi simple avec rappel à distance |
+| /fakeplayer stop AlexTest | Interrompt le suivi |
+| /fakeplayer ici AlexTest | Amène le bot dans le monde de l’admin |
+| /fakeplayer tp AlexTest | Téléporte l’admin au bot |
+| /fakeplayer saluer AlexTest | Anime le bras |
+| /fakeplayer frapper AlexTest | Demande quatre points de dégâts soumis aux protections locales |
+| /fakeplayer soin AlexTest | Restaure la vie |
+| /fakeplayer solde AlexTest | Affiche les Larry Coins du bot |
+| /fakeplayer donner AlexTest 100 | Crédite le compte virtuel par action administrative |
+| /fakeplayer reprendre AlexTest 50 | Débite le compte virtuel par action administrative |
+
+Dans le sac du bot, la première case alimente la main principale. Les cinq premières cases de la dernière ligne correspondent aux bottes, jambières, plastron, casque et main secondaire. Les quatre autres sont du rangement. L’équipement visible est une copie. La mort ne fait pas tomber le sac. Les objets persistent dans `bot-inventories/` et le solde est lié au nom du bot. Les bots actifs sont restaurés via `bots.yml` au démarrage. Recréer manuellement un bot retiré, mort ou déchargé. Les joueurs réels gardent la priorité sur leur pseudo.
+
+### Administration des inventaires
+
+- `/invsee Alex` affiche les 36 cases normales et cinq emplacements d’équipement.
+- `/endersee Alex` ou `/ecsee Alex` ouvre les 27 cases du coffre de l’Ender.
+- Le staff consulte. Les admins hors surveillance peuvent prendre une pile dans leur inventaire et cliquer à gauche sur une case de la cible pour échanger les piles.
+- Hors ligne, le pseudo doit être connu et le joueur doit avoir quitté le SMP au moins une fois avec cette version. Les fichiers de référence .base et les modifications .pending sont sous `plugins/LarpersCoin/invsee/`. Les changements sont comparés à la reconnexion. En cas de conflit, le fichier .conflict conserve l’état trouvé à la connexion et bloque les nouvelles modifications. Conserver les trois fichiers et examiner les journaux avant toute intervention. Sauvegarder ensemble les données Paper et celles du plugin.
+- Tester avec un compte secondaire la déconnexion, le dépôt et le retrait, la reconnexion et le redémarrage. Vérifier aussi les accès refusés et le rendu du TAB sur chaque édition.
+
+### Livres d’aide en jeu
+
+`/helps` ouvre un sommaire adapté à tes permissions. Clique sur une rubrique ou tourne les pages jusqu’au numéro indiqué. Chaque page propose un retour au sommaire. Les liens changent de page sans exécuter de commande.
+
+| Accès | Livres |
+|---|---|
+| Joueurs | `/helps`, `/clan help`, `/helps clan` |
+| Staff | `/modo help`, `/helps modo`, `/helps inventaire` |
+| Administration | `/admin help`, `/helps admin`, `/fakeplayer help`, `/helps bots`, `/holo help`, `/helps holo` |
+
+Tape `/helps` puis une espace et TAB pour afficher les rubriques accessibles. La commande Minecraft `/help` reste disponible.

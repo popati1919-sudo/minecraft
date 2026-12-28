@@ -14,6 +14,7 @@ final class ModoGroup {
             admin.sendMessage("Seul un opérateur peut gérer les grades administratifs.");return;
         }
         if(!ready){admin.sendMessage("Initialisation des grades en cours ou en échec.");return;}
+        if(rank.equals("moderator") || rank.equals("mod")){assign(plugin,admin,player,"modo");return;}
         if(!RANKS.contains(rank)){admin.sendMessage("Grade inconnu.");return;}
         var lp=LuckPermsProvider.get();
         var groups=lp.getGroupManager();

@@ -2,11 +2,12 @@ name: Package serveur complet Larry SMP
 
 on:
   push:
-    branches: [main]
+    branches: [main, "migration/paper-26.4.1"]
     paths:
       - "assets/server-icon.png"
       - ".github/workflows/server-package.yml"
       - "plugin-source/**"
+      - "tools/build-edu-paper.sh"
       - "README.md"
   workflow_dispatch:
 
@@ -20,6 +21,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+        with:
+          persist-credentials: false
+      - name: Sources EduFloodgate edu.13
+        uses: actions/checkout@v4
+        with:
+          repository: EduGeyser/EduFloodgate
+          ref: 8557cf10a5cc6ee427bf43c90c1fb204684894e8
+          path: edu-src
+          submodules: recursive
+          persist-credentials: false
       - name: Installer Java 25
         uses: actions/setup-java@v4
         with:
@@ -32,20 +43,28 @@ jobs:
         with:
           gradle-version: "9.2.1"
 
+      - name: Compiler EduFloodgate avec le correctif Paper 26.4
+        run: bash tools/build-edu-paper.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EduFloodgate-Paper-26.4.1
+          path: edu-fix/
+          if-no-files-found: error
+
       - name: Compiler le plugin
         working-directory: plugin-source
         run: gradle --no-daemon clean build
 
-      - name: Préparer le serveur Paper 26.3 et LuckPerms
+      - name: Préparer le serveur Paper 26.4.1 et LuckPerms
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p package/LarrySMP-Server-Ready/plugins
-          PAPER_VERSION="26.3"
-          PAPER_META="$(curl -fsSL -H 'User-Agent: LarpersCoin-Server-Packager/1.0 (github.com/popati1919-sudo/minecraft)' "https://fill.papermc.io/v3/projects/paper/versions/${PAPER_VERSION}/builds?channel=STABLE&limit=1")"
-          PAPER_URL="$(echo "$PAPER_META" | jq -r '.[0].downloads["server:default"].url // empty')"
+          PAPER_VERSION="26.4.1"
+          PAPER_META="$(curl -fsSL -H 'User-Agent: LarpersCoin-Server-Packager/1.0 (github.com/popati1919-sudo/minecraft)' "https://fill.papermc.io/v3/projects/paper/versions/${PAPER_VERSION}/builds?limit=100")"
+          PAPER_URL="$(echo "$PAPER_META" | jq -r '[.[] | select(.channel == "STABLE" or .channel == "BETA")] | sort_by([(.channel == "STABLE"), .id]) | last.downloads["server:default"].url // empty')"
           test -n "$PAPER_URL"
           curl -fL "$PAPER_URL" -o package/LarrySMP-Server-Ready/paper.jar
           test -s package/LarrySMP-Server-Ready/paper.jar
@@ -58,23 +77,26 @@ jobs:
 
           EDUGEYSER_META="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduGeyser/releases/latest)"
           EDUGEYSER_URL="$(echo "$EDUGEYSER_META" | jq -r '.assets[] | select(.name == "EduGeyser-Spigot.jar") | .browser_download_url' | head -n 1)"
-          EDUFLOODGATE_META="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduFloodgate/releases/latest)"
-          EDUFLOODGATE_URL="$(echo "$EDUFLOODGATE_META" | jq -r '.assets[] | select(.name == "edufloodgate-spigot.jar") | .browser_download_url' | head -n 1)"
           test -n "$EDUGEYSER_URL"
-          test -n "$EDUFLOODGATE_URL"
           curl -fL "$EDUGEYSER_URL" -o package/LarrySMP-Server-Ready/plugins/EduGeyser-Spigot.jar
-          curl -fL "$EDUFLOODGATE_URL" -o package/LarrySMP-Server-Ready/plugins/edufloodgate-spigot.jar
+          cp edu-fix/edufloodgate-paper.jar package/LarrySMP-Server-Ready/plugins/edufloodgate-spigot.jar
           test -s package/LarrySMP-Server-Ready/plugins/EduGeyser-Spigot.jar
           test -s package/LarrySMP-Server-Ready/plugins/edufloodgate-spigot.jar
 
           # ViaVersion + ViaBackwards 5.13.2 (clients Minecraft 26.4.1).
           curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
           curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar" -o package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
-          GRIM_META="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%5D')"
-          GRIM_URL="$(echo "$GRIM_META" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
-          test -n "$GRIM_URL"
-          curl -fL "$GRIM_URL" -o package/LarrySMP-Server-Ready/plugins/GrimAC.jar
+          # Refuser la 2.3.74 : son PacketEvents ne démarre pas sur Paper 26.4.1.
+          grim_meta="$(curl --retry 3 -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%2C%22spigot%22%2C%22bukkit%22%5D')"
+          candidate="$(echo "$grim_meta" | jq -ce '[.[] | select(.game_versions | index("26.4.1")) | select(.version_number != "2.3.74") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.version_type=="release"),(.version_type=="beta"),.date_published]) | last')" || { echo "::error::Aucun GrimAC Bukkit déclaré pour 26.4.1"; exit 1; }
+          echo "GrimAC $(echo "$candidate" | jq -r '.version_number+" ("+.version_type+")"')" | tee -a package/LarrySMP-Server-Ready/COMPATIBILITE.txt
+          grim_file="$(echo "$candidate" | jq -ce '[.files[] | select(.primary and (.filename | endswith(".jar")))] | first')"
+          curl --retry 3 -fsSL "$(echo "$grim_file" | jq -er '.url')" -o package/LarrySMP-Server-Ready/plugins/GrimAC.jar
+          echo "$(echo "$grim_file" | jq -er '.hashes.sha512')  package/LarrySMP-Server-Ready/plugins/GrimAC.jar" | sha512sum -c -
+          unzip -tq package/LarrySMP-Server-Ready/plugins/GrimAC.jar
           test -s package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
+          mkdir -p package/LarrySMP-Server-Ready/plugins/ViaVersion
+          printf '%s\n' 'fix-1_21-placement-rotation: false' > package/LarrySMP-Server-Ready/plugins/ViaVersion/config.yml
           test -s package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
           test -s package/LarrySMP-Server-Ready/plugins/GrimAC.jar
           mkdir -p package/LarrySMP-Server-Ready/plugins/GrimAC
@@ -262,7 +284,7 @@ jobs:
           cat > "$ROOT/START-SERVER.bat" <<'EOF'
           @echo off
           cd /d "%~dp0"
-          title Larry SMP - Paper 26.3
+          title Larry SMP - Paper 26.4.1
           where java >nul 2>nul
           if errorlevel 1 (
             echo Java 25 est requis. Installe un JDK 25 puis relance.
@@ -331,23 +353,23 @@ jobs:
           echo lp group admin permission set larpers.anticheat.alerts true
           echo lp group admin permission set grim.alerts true
           echo.
-          echo lp creategroup moderator
-          echo lp group moderator permission set larpers.staff true
-          echo lp group moderator permission set larpers.anticheat.mod true
-          echo lp group moderator permission set larpers.anticheat.use true
-          echo lp group moderator permission set larpers.anticheat.alerts true
-          echo lp group moderator permission set grim.alerts true
+          echo lp creategroup modo
+          echo lp group modo permission set larpers.staff true
+          echo lp group modo permission set larpers.anticheat.mod true
+          echo lp group modo permission set larpers.anticheat.use true
+          echo lp group modo permission set larpers.anticheat.alerts true
+          echo lp group modo permission set grim.alerts true
           echo.
-          echo lp user PSEUDO parent set moderator
+          echo lp user PSEUDO parent set modo
           echo lp user PSEUDO parent set admin
           echo Remplace PSEUDO par le vrai pseudo. Ne donne admin qu'aux personnes de confiance.
           pause
           EOF
           cat > "$ROOT/LISEZ-MOI.txt" <<'EOF'
-          LARRY SMP - SERVEUR PAPER 26.3
+          LARRY SMP - SERVEUR PAPER 26.4.1
           =====================================
           Inclus:
-          - Paper 26.3
+          - Paper 26.4.1
           - Java 25 requis
           - Plugin LarpersCoin compile depuis le depot
           - LuckPerms (gestion Admin/Moderateur)
@@ -372,7 +394,7 @@ jobs:
           7. Lance OUVRIR-PORTS-WINDOWS.bat en administrateur; redirige aussi les ports sur le routeur.
           8. Configure les groupes avec CONFIGURER-LES-GROUPES.bat.
           9. Dashboard local: http://127.0.0.1:8765; jeton dans plugins/LarpersCoin/web-admin.yml.
-          10. Pour un accès public HTTPS, lance DEMARRER-DASHBOARD-HTTPS.bat et ouvre l'URL trycloudflare.com affichee.
+          10. Pour un accès public HTTPS, lance DEMARRER-DASHBOARD-HTTPS.ps1 et ouvre l'URL trycloudflare.com affichee.
           11. Le tunnel ne publie pas le port 8765; garde l'URL et le jeton secrets. La console du site execute les commandes avec les droits console.
           11. Tous les joueurs Java utilisent /register <motdepasse> puis /login <motdepasse>.
           12. Bedrock et Education passent par EduFloodgate et est exempté du mot de passe Larry.
@@ -391,20 +413,26 @@ jobs:
           Fais une sauvegarde du dossier world et des fichiers plugins avant chaque mise a jour.
           EOF
 
-      - name: Installer WorldEdit et WorldGuard compatibles Paper 26.3
+      - name: Installer WorldEdit et WorldGuard pour les essais sur Paper 26.4.1
         shell: bash
         run: |
           set -euo pipefail
           for project in worldedit worldguard; do
-            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%2226.3%22%5D&loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
-            url="$(echo "$meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
+            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
+            candidate="$(echo "$meta" | jq -ce '[.[] | select(.version_type == "release") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.game_versions | index("26.4.1") != null), (.game_versions | index("26.4") != null), .date_published]) | last')"
+            echo "$project $(echo "$candidate" | jq -r .version_number)" >> package/LarrySMP-Server-Ready/COMPATIBILITE.txt
+            if ! echo "$candidate" | jq -e '.game_versions | index("26.4.1") != null' >/dev/null; then
+              echo "::warning::$project à tester sur Paper 26.4.1"
+              echo "$project - compatibilité 26.4.1 non déclarée, test requis avant utilisation" >> package/LarrySMP-Server-Ready/COMPATIBILITE.txt
+            fi
+            url="$(echo "$candidate" | jq -er '.files[] | select(.primary and (.filename | endswith(".jar"))) | .url')"
             test -n "$url" || { echo "Aucune version compatible de $project"; exit 1; }
             curl --retry 3 -fL "$url" -o "package/LarrySMP-Server-Ready/plugins/$project.jar"
             unzip -tq "package/LarrySMP-Server-Ready/plugins/$project.jar"
           done
 
       - name: Ajouter le lanceur HTTPS du dashboard
-        run: cp DEMARRER-DASHBOARD-HTTPS.bat DEMARRER-DASHBOARD-HTTPS.ps1 package/LarrySMP-Server-Ready/
+        run: cp DEMARRER-DASHBOARD-HTTPS.ps1 package/LarrySMP-Server-Ready/
 
       - name: Ajouter profil 16 Go et vérifier le package
         shell: bash
@@ -419,6 +447,8 @@ jobs:
 
       - name: Creer le ZIP du serveur
         run: |
+          test "$(find package -iname '*.bat' | wc -l)" -eq 4
+          cp edu-fix/LICENSE.txt package/LarrySMP-Server-Ready/EduFloodgate-LICENSE.txt
           cd package
           zip -qr ../LarrySMP-Server-Ready.zip LarrySMP-Server-Ready
 

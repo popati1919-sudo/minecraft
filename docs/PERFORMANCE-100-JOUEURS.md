@@ -1,6 +1,6 @@
 # Profil Larry SMP — 100 joueurs / 16 GiB
 
-Objectif : 100 joueurs connectés sur un réseau Velocity + Lobby + SMP Paper 26.3 Java 25, avec Java premium, Java crack, Bedrock et Education. Il s'agit d'un objectif de capacité, non d'un résultat mesuré en jeu. Le processeur, le SSD, le nombre de chunks actifs, les entités et les extensions restent déterminants.
+Objectif : 100 joueurs connectés sur un réseau Velocity + Lobby + SMP Paper 26.4.1 Java 25, avec Java premium, Java crack, Bedrock et Education. Il s'agit d'un objectif de capacité, non d'un résultat mesuré en jeu. Le processeur, le SSD, le nombre de chunks actifs, les entités et les extensions restent déterminants.
 
 ## RAM (maximum heap)
 

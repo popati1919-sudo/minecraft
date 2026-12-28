@@ -1,9 +1,31 @@
 param([string]$Reseau = $PSScriptRoot)
 $ErrorActionPreference = 'Stop'
 $root=(Resolve-Path -LiteralPath $Reseau).Path
-if(Get-Process -Name java,javaw -ErrorAction SilentlyContinue){
-    throw 'Arrete proprement Velocity, Lobby et SMP avant la configuration.'
+# Java clients, IDEs and Gradle daemons can remain open.
+function Assert-LarryStopped($Processes, $Listeners){
+    $active = @()
+    foreach($proc in $Processes){
+        $cmd = [string]$proc.CommandLine
+        $role = $null
+        if($cmd -match '(?:^|[\s"])-Dlarpers\.server=(Lobby|SMP)(?=[\s"]|$)'){
+            $role = $Matches[1]
+        }elseif($cmd -match '(?:^|\s)-jar\s+(?:"(?:[^"]*[\\/])?|(?:\S*[\\/])?)(velocity|paper)(?:-[^\\/"\s]+)?\.jar"?(?:\s|$)'){
+            $role = $Matches[1]
+        }elseif($cmd -match '(?:^|\s)(?:com\.velocitypowered\.proxy\.Velocity|io\.papermc\.paperclip\.Main)(?:\s|$)'){
+            $role = 'Velocity/Paper'
+        }
+        if($role){$active += "$role (PID $($proc.ProcessId))"}
+    }
+    foreach($port in @($Listeners | Sort-Object -Unique)){
+        if($port -in 25565,25566,25567){$active += "TCP $port"}
+    }
+    if($active.Count){
+        throw ("Configuration suspendue : "+($active -join ', ')+". Tape end dans Velocity et stop dans chaque console Paper ouverte. Attends leur fermeture puis recommence.")
+    }
 }
+$javaProcesses = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" -ErrorAction Stop)
+$tcpPorts = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | ForEach-Object { $_.Port })
+Assert-LarryStopped -Processes $javaProcesses -Listeners $tcpPorts
 $geyser=Join-Path $root 'Velocity/plugins/Geyser-Velocity/config.yml'
 $flood=Join-Path $root 'Velocity/plugins/floodgate/config.yml'
 $key=Join-Path $root 'Velocity/plugins/floodgate/key.pem'
