@@ -555,6 +555,23 @@ jobs:
           exit /b
           :deux
           @echo off
+          where java >nul 2>nul
+          if errorlevel 1 (echo Java 25 est requis.& pause & exit /b 1)
+          if not exist "%~dp0Velocity\plugins\Geyser-Velocity\config.yml" (
+            echo.
+            echo Initialisation automatique du proxy Education: attends le demarrage complet, puis tape end dans sa console.
+            cd /d "%~dp0Velocity"
+            if not exist "velocity.jar" (echo velocity.jar introuvable.& pause & exit /b 1)
+            java -Xms512M -Xmx1G -jar velocity.jar
+          )
+          if not exist "%~dp0Bedrock-Velocity\plugins\Geyser-Velocity\config.yml" (
+            echo.
+            echo Initialisation automatique du proxy Bedrock: attends le demarrage complet, puis tape end dans sa console.
+            cd /d "%~dp0Bedrock-Velocity"
+            if not exist "velocity.jar" (echo Bedrock-Velocity\velocity.jar introuvable.& pause & exit /b 1)
+            java -Xms512M -Xmx1G -jar velocity.jar
+          )
+          cd /d "%~dp0"
           powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0CONFIGURER-EDU-BEDROCK.ps1"
           if errorlevel 1 (echo Configuration impossible. Consulte le message ci-dessus.& pause & exit /b 1)
           pause
