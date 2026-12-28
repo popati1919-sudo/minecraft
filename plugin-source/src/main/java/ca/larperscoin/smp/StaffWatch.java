@@ -107,12 +107,8 @@ final class StaffWatch implements Listener, CommandExecutor {
         p.sendMessage("Surveillance active. /tp <joueur>, /freeze <joueur>, /vanish. Retape /modo pour revenir.");
         return true;
     }
-    private void openGuide(Player p) {
-        ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
-        var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
-        meta.setTitle("Guide modo");
-        meta.setAuthor("Larry SMP");
-        meta.addPage(
+    static List<String> guidePages(){
+        return List.of(
             "§2Surveiller un joueur§r\n\n1. Tape /modo.\n2. Tape /tp Alex pour observer Alex.\n3. Retape /modo pour rentrer.\n\nRemplace Alex par le pseudo exact du joueur.",
             "§2Entrer en service§r\n\nSur le SMP, /modo garde ta position, ton armure, ta main gauche et ton inventaire. Tu passes en spectateur avec le vanish actif.\n\n/admin ouvre ton menu.",
             "§2Observer§r\n\n/tp Alex te rapproche du joueur connecté. Sur Java, les coordonnées sont masquées dans F3. Les admins peuvent consulter le journal des visites.",
@@ -124,8 +120,10 @@ final class StaffWatch implements Listener, CommandExecutor {
             "§2Bannir une IP§r\n\n/banip Alex <raison> bannit son adresse. Plusieurs joueurs peuvent la partager.\n/listban ips liste ces bans.\n/pardon-ip <IP> retire le ban.",
             "§2Fin de service§r\n\nRetape /modo pour retrouver ta position et ton inventaire. Si tu te déconnectes, le retour se fait après authentification à ta reconnexion.\n\nHors surveillance, /invsee Alex ouvre son inventaire.\n/modo help rouvre ce guide."
         );
-        book.setItemMeta(meta);
-        p.openBook(book);
+    }
+    private void openGuide(Player p){
+        LarryBooks.tools(new LarryBooks("Guide modo").add("Modération",guidePages()),
+            p.isOp()||p.hasPermission("larpers.admin")).open(p);
     }
 
     // Paper 26.3 does not expose the per-client debug status through EntityEffect.

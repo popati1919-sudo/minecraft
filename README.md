@@ -197,3 +197,15 @@ Dans le sac du bot, la première case alimente la main principale. Les cinq prem
 - Le staff consulte. Les admins hors surveillance peuvent prendre une pile dans leur inventaire et cliquer à gauche sur une case de la cible pour échanger les piles.
 - Hors ligne, le pseudo doit être connu et le joueur doit avoir quitté le SMP au moins une fois avec cette version. Les fichiers de référence .base et les modifications .pending sont sous `plugins/LarpersCoin/invsee/`. Les changements sont comparés à la reconnexion. En cas de conflit, le fichier .conflict conserve l’état trouvé à la connexion et bloque les nouvelles modifications. Conserver les trois fichiers et examiner les journaux avant toute intervention. Sauvegarder ensemble les données Paper et celles du plugin.
 - Tester avec un compte secondaire la déconnexion, le dépôt et le retrait, la reconnexion et le redémarrage. Vérifier aussi les accès refusés et le rendu du TAB sur chaque édition.
+
+### Livres d’aide en jeu
+
+`/helps` ouvre un sommaire adapté à tes permissions. Clique sur une rubrique ou tourne les pages jusqu’au numéro indiqué. Chaque page propose un retour au sommaire. Les liens changent de page sans exécuter de commande.
+
+| Accès | Livres |
+|---|---|
+| Joueurs | `/helps`, `/clan help`, `/helps clan` |
+| Staff | `/modo help`, `/helps modo`, `/helps inventaire` |
+| Administration | `/admin help`, `/helps admin`, `/fakeplayer help`, `/helps bots`, `/holo help`, `/helps holo` |
+
+Tape `/helps` puis une espace et TAB pour afficher les rubriques accessibles. La commande Minecraft `/help` reste disponible.

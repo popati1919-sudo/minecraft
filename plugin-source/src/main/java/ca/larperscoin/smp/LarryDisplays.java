@@ -32,7 +32,7 @@ final class LarryDisplays implements Listener, CommandExecutor {
             cmd.setTabCompleter((sender,c,label,args)->{
                 if(!sender.hasPermission("larpers.admin")) return List.of();
                 List<String> choices=args.length==1 ? (name.equals("holo") ?
-                    List.of("creer","retirer","actualiser") : List.of("ajouter","retirer","liste","vider","menu","suivre","stop","ici","tp","skin","soin","frapper","saluer","solde","donner","reprendre")) :
+                    List.of("help","creer","retirer","actualiser") : List.of("help","ajouter","retirer","liste","vider","menu","suivre","stop","ici","tp","skin","soin","frapper","saluer","solde","donner","reprendre")) :
                     args.length==2 && name.equals("fakeplayer") && !args[0].equalsIgnoreCase("ajouter") ?
                     List.copyOf(bots.keySet()) : List.of();
                 return choices.stream().filter(x->x.startsWith(args[args.length-1].toLowerCase(Locale.ROOT))).toList();
@@ -179,6 +179,11 @@ final class LarryDisplays implements Listener, CommandExecutor {
             p.sendMessage("Commande réservée aux administrateurs connectés sur le SMP.");return true;
         }
         String action=args.length==0?"":args[0].toLowerCase(Locale.ROOT);
+        if(action.equals("help")){
+            if(command.getName().equals("holo"))new LarryBooks("Hologrammes").add("Hologrammes",LarryBooks.HOLO).open(p);
+            else new LarryBooks("Bots").add("Bots",LarryBooks.BOTS).add("Inventaires",LarryBooks.INVENTORY).add("Équipement",LarryBooks.EDIT).open(p);
+            return true;
+        }
         if(command.getName().equals("holo")){board(p,action);return true;}
         if(!ready){p.sendMessage("Registre des bots indisponible.");return true;}
         String name=args.length>=2?args[1].toLowerCase(Locale.ROOT):"";

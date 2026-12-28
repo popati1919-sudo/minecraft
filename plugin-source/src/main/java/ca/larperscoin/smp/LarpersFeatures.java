@@ -303,10 +303,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         p.openInventory(inv);
     }
     private void openClanGuide(Player p){
-        ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
-        var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
-        meta.setTitle("Guide du clan");meta.setAuthor("Larry SMP");
-        meta.setPages(List.of(
+        new LarryBooks("Guide du clan").add("Clans",clanGuidePages()).open(p);
+    }
+    private List<String> clanGuidePages(){
+        return List.of(
             "§2GUIDE DES CLANS§r\n\n/clan ouvre le menu.\nLe livre explique les commandes et les améliorations.\n\n/clan create <nom>\nCrée un clan.\n/clan join <nom>\nAccepte une invitation.",
             "§2Membres et chef§r\n\n/clan invite Alex\nInvite un joueur.\n/clan leave : quitter.\n/clan role Alex officer\nLe chef nomme un officier.\n/clan transfer Alex\nTransfère la direction.",
             "§2Informations§r\n\n/clan info : niveau, XP, points et banque.\n/clan top : classement.\n/clan disband confirm\nDissout le clan (chef, banque et coffre vides).",
@@ -319,8 +319,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Combat et social§r\n\nGuerrier : +10 % XP PvP admissible par rang.\nRecruteur : +5 membres.\nDiplomate : +2 alliances.\nPrestige : +1 couleur.",
             "§2Quêtes collectives§r\n\nClique le livre des quêtes dans /clan. Les objectifs changent chaque semaine. Le premier objectif terminé rapporte 2 points au clan.\nQuêtes : +1 choix par rang.",
             "§2Alliances et couleurs§r\n\n/clan allies : liste.\n/clan allies request <clan>\n/clan allies accept <clan>\n/clan allies remove <clan>\nLe chef choisit une couleur dans le menu du clan."
-        ));
-        book.setItemMeta(meta);p.openBook(book);
+        );
     }
     private boolean clanMenuValid(Player p,LarryMenuHolder holder,String clan){
         return core.isEconomyPlayer(p)&&clan!=null&&clan.equals(clanOf(p.getUniqueId()))&&ClanSkills.sameClan(holder.clanIdentity,clanBankId(clan));
@@ -612,7 +611,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] a) {
         String c = command.getName().toLowerCase(Locale.ROOT);
         if(sender instanceof Player p&&!core.authenticatedPlayer(p)){msg(sender,"Authentification ou récupération requise.");return true;}
-        if(c.equals("helps")){showPlayerGuide(sender);return true;}
+        if(c.equals("helps")){showPlayerGuide(sender,a);return true;}
         if(sender instanceof Player p&&plugin.getConfig().getBoolean("network.auth-only",false)){msg(p,"Rejoins le SMP pour utiliser cette commande.");return true;}
         if(sender instanceof Player p&&Set.of("clan","quest","quests","ah","shop","sell","trade").contains(c)&&!core.isEconomyPlayer(p)){msg(p,"Action réservée aux joueurs en survie.");return true;}
         try {
@@ -743,7 +742,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             else msg(sender,"Mot de passe réinitialisé pour "+args[1]+". S'il était connecté, il a été expulsé et devra refaire /register.");
             return true;
         }
-        if(args[0].equalsIgnoreCase("help")){if(sender instanceof Player p)openAdminGuide(p);else adminGuidePages().forEach(sender::sendMessage);return true;}
+        if(args[0].equalsIgnoreCase("help")){if(sender instanceof Player p)openAdminGuide(p);else {for(var guide:List.of(adminGuidePages(),StaffWatch.guidePages(),LarryBooks.INVENTORY,LarryBooks.EDIT,LarryBooks.BOTS,LarryBooks.HOLO))guide.forEach(sender::sendMessage);}return true;}
         if(args[0].equalsIgnoreCase("market"))return adminMarketCommand(sender,args);
         if(args[0].equalsIgnoreCase("event")) return adminEventCommand(sender,args);
         if(args[0].equalsIgnoreCase("ip")) {
@@ -792,12 +791,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Modération§r\n\n/mute Alex spam\n/mute Alex 30m spam\n/unmute Alex\n/kick Alex <raison>\n/ban Alex <raison>\n/pardon Alex\n/listban players",
             "§2IP et anti-triche§r\n\n/banip Alex <raison>\n/pardon-ip <IP>\n/listban ips\n/ac status\n/ac alerts\n/ac info Alex\n/ac top\n/ac log",
             "§2Serveur et RAM§r\n\n/ram : consulter\n/ram 9 : limite au prochain démarrage SMP.\n/admin ip larry-smp.ca Larry SMP : adresse TAB.\n\nDashboard : port 8765.",
-            "§2File et sauvegardes§r\n\n100 places normales.\nOWNER, ADMIN et MOD : priorité après connexion.\n\nAvant une mise à jour : arrêter le réseau et sauvegarder mondes, inventaires et plugins."
+            "§2File et sauvegardes§r\n\n100 places normales.\nOWNER, ADMIN et MODO : priorité après connexion.\n\nAvant une mise à jour : arrêter le réseau et sauvegarder mondes, inventaires et plugins.",
+            "§2Anti-triche§r\n\n/ac help\n/ac reset Alex réinitialise ses alertes.\n/ac reload recharge les réglages.",
+            "§2Événements§r\n\n/admin event start calcul 100\n\nTypes disponibles : quiz, melange, calcul et reaction. Le dernier nombre fixe la récompense."
         );
     }
-    private void showPlayerGuide(CommandSender sender){
+    private void showPlayerGuide(CommandSender sender,String[] args){
         List<String> pages=List.of(
-            "§2Larry SMP§r\n\n/helps : ce guide\n/register <mdp> : créer ton compte\n/login <mdp> : connexion\n\nAu lobby, utilise la boussole pour rejoindre le SMP.\n/help : commandes disponibles sur ce serveur.",
+            "§2Larry SMP§r\n\n/helps : ce guide\n/register <mdp> : créer ton compte\n/login <mdp> : connexion\n\nAu lobby, utilise la boussole ou /smp pour rejoindre le SMP.\n/help : commandes disponibles sur ce serveur.",
             "§2Téléportation§r\n\n/spawn : village\n/bed : ton lit de réapparition valide\n\nNe bouge pas pendant 5 secondes. /bed et /spawn partagent un délai de 30 secondes après chaque téléportation réussie. Pendant 20 secondes après un coup PvP, toutes les commandes sont bloquées. Se déconnecter pendant ce délai entraîne la mort.",
             "§2Argent§r\n\n/balance, /bal ou /money : ton solde\n/pay <joueur> <montant> : payer\n/history : tes opérations\n/baltop : fortunes\n/top : classements",
             "§2Boutique§r\n\n/shop : parcourir\n/shop search <mot>\n/shop buy <objet> [quantité]\n/shop sell [quantité] : vendre en main\n/sell : menu de vente\n/sell all : tout vendre avec confirmation",
@@ -812,16 +813,43 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Alliances du chef§r\n\n/clan allies request <clan>\n/clan allies accept <clan>\n/clan allies remove <clan>"
         );
         if(!(sender instanceof Player player)){pages.forEach(sender::sendMessage);return;}
-        ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
-        var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
-        meta.setTitle("Guide du joueur");meta.setAuthor("Larry SMP");
-        meta.setPages(pages);book.setItemMeta(meta);player.openBook(book);
+        boolean admin=core.isLpcAdmin(player),team=staff(player);
+        String topic=args.length==0?"":args[0].toLowerCase(Locale.ROOT);
+        if(!topic.isEmpty()&&!helpTopics(team,admin).contains(topic)){
+            player.sendMessage("/helps "+String.join(" | ",helpTopics(team,admin)));return;
+        }
+        LarryBooks book=new LarryBooks("Guide Larry SMP");
+        switch(topic){
+            case "clan" -> {openClanGuide(player);return;}
+            case "modo" -> LarryBooks.tools(book.add("Modération",StaffWatch.guidePages()),admin);
+            case "admin" -> {openAdminGuide(player);return;}
+            case "bots" -> book.add("Bots",LarryBooks.BOTS).add("Équipement",LarryBooks.EDIT);
+            case "holo" -> book.add("Hologrammes",LarryBooks.HOLO);
+            case "inventaire" -> {
+                book.add("Inventaires",LarryBooks.INVENTORY);
+                if(admin)book.add("Édition",LarryBooks.EDIT);
+            }
+            default -> {
+                book.add("Départ",pages.subList(0,2)).add("Économie",pages.subList(2,7))
+                    .add("Quêtes",pages.subList(7,8)).add("Clans",pages.subList(8,pages.size()))
+                    .add("Repères",List.of("§2Vie du SMP§r\n\n/baltop affiche les fortunes. Les hologrammes montrent le top 10. Les noms [Bot] dans le TAB désignent des mannequins.",
+                       "§2Autres guides§r\n\n/helps clan ouvre le guide détaillé des clans. Utilise TAB après /helps pour voir tes rubriques."));
+                if(team)book.add("Modération",StaffWatch.guidePages());
+                if(admin)book.add("Admin",adminGuidePages());
+                if(team)LarryBooks.tools(book,admin);
+            }
+        }
+        book.open(player);
+    }
+    private List<String> helpTopics(boolean staff,boolean admin){
+        List<String> topics=new ArrayList<>(List.of("clan"));
+        if(staff)topics.addAll(List.of("modo","inventaire"));
+        if(admin)topics.addAll(List.of("admin","bots","holo"));
+        return topics;
     }
     private void openAdminGuide(Player p){
-        ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
-        var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
-        meta.setTitle("Guide administrateur");meta.setAuthor("Larry SMP");
-        meta.setPages(adminGuidePages());book.setItemMeta(meta);p.openBook(book);
+        LarryBooks.tools(new LarryBooks("Guide administrateur").add("Admin",adminGuidePages())
+            .add("Modération",StaffWatch.guidePages()),true).open(p);
     }
     private double idleIncreaseRate(){
         double rate=db.getDouble("market.idle-increase-percent",1.0);
@@ -2971,6 +2999,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         String own=p==null?null:clanOf(p.getUniqueId());
         Collection<String> choices=List.of();
         switch(cmd){
+            case "helps" -> {if(n==1)choices=helpTopics(staff,admin);}
             case "shop" -> {
                 if(n==1)choices=List.of("search","buy","sell");
                 else if(n==2&&(first.equals("buy")||first.equals("search")))choices=SHOP.keySet();

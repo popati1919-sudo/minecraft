@@ -138,6 +138,19 @@ public final class AntiDuplicationTest {
         check(!ClanSkills.newWeek("2026-W48","2026-W48")&&!ClanSkills.newWeek("2026-W49","2026-W48")&&ClanSkills.newWeek("2026-W48","2026-W49"),"once per week even clock rollback");
     }
     public static void main(String[] args)throws Exception{
+        String guide="§2Inventaires§r\n\n/endersee Alex\n/fakeplayer reprendre Bot_123 150\n"+"Une longue page de caractères accentués. ".repeat(24);
+        var sheets=BookPages.split(guide);
+        check(sheets.size()>1,"long guide is paginated");
+        StringBuilder restored=new StringBuilder();
+        for(var sheet:sheets){
+            check(sheet.size()<=11,"space for return link");
+            for(String line:sheet){
+                check(BookPages.width(line)<=106,"book line width");
+                restored.append(line);
+            }
+        }
+        check(restored.toString().replace(" ","").equals(guide.replaceAll("§[2r]|\\s","")),"guide content preserved");
+        check(BookPages.split("/fakeplayer\n"+"W".repeat(80)).stream().flatMap(java.util.Collection::stream).allMatch(line->BookPages.width(line)<=106),"long token wrap");
         Object[] base=new Object[68],request=new Object[68],current=new Object[68];
         base[0]=current[0]="stone";
         request[67]="emerald";
