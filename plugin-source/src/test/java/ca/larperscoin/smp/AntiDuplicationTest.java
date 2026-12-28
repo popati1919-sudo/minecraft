@@ -138,6 +138,18 @@ public final class AntiDuplicationTest {
         check(!ClanSkills.newWeek("2026-W48","2026-W48")&&!ClanSkills.newWeek("2026-W49","2026-W48")&&ClanSkills.newWeek("2026-W48","2026-W49"),"once per week even clock rollback");
     }
     public static void main(String[] args)throws Exception{
+        Object[] base=new Object[68],request=new Object[68],current=new Object[68];
+        base[0]=current[0]="stone";
+        request[67]="emerald";
+        current[36]="boots";
+        check(AntiDuplication.inventoryConflict(base,request,current)==-1,"withdraw, ender deposit and unrelated armour");
+        current[0]=null;current[67]="emerald";
+        check(AntiDuplication.inventoryConflict(base,request,current)==-1,"already applied");
+        current[67]="diamond";
+        check(AntiDuplication.inventoryConflict(base,request,current)==67,"ender conflict");
+        current[0]="sword";
+        check(AntiDuplication.inventoryConflict(base,request,current)==0,"hotbar conflict before ender");
+        reject(()->AntiDuplication.inventoryConflict(base,request,new Object[41]),"incomplete offline inventory");
         clanSkillTests();
         check(ClanSkills.sameClan("clan-a","clan-a"),"same clan identity");
         check(!ClanSkills.sameClan("clan-a","clan-b")&&!ClanSkills.sameClan(null,null),"stale or missing clan identity rejected");

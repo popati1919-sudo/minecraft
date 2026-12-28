@@ -589,7 +589,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         while(!top.isEmpty())rows.add(top.remove());
         int rank=1;
         for(Score score:rows.reversed()){
-            String name=Bukkit.getOfflinePlayer(score.id()).getName();
+            String name=displays.accountName(score.id());
+            if(name==null)name=Bukkit.getOfflinePlayer(score.id()).getName();
             if(name==null)name=score.id().toString().substring(0,8);
             result.append("\n§e").append(rank++).append(". §f").append(name).append(" §a").append(format(score.value()));
         }
@@ -780,7 +781,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                     for (String id : ids) {
                         if (rank > 10) break;
                         OfflinePlayer offline = Bukkit.getOfflinePlayer(UUID.fromString(id));
-                        String playerName = offline.getName() == null ? id.substring(0, 8) : offline.getName();
+                        String playerName=displays.accountName(UUID.fromString(id));
+                        if(playerName==null)playerName = offline.getName() == null ? id.substring(0, 8) : offline.getName();
                         reply(sender, rank + ". " + playerName + " : " + format(balance(UUID.fromString(id))));
                         rank++;
                     }

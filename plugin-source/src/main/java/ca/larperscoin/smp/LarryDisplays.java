@@ -314,6 +314,7 @@ final class LarryDisplays implements Listener, CommandExecutor {
             Object packet=Tab.add(m);
             for(Player viewer:Bukkit.getOnlinePlayers())Tab.send(viewer,packet);
             registry.set(name+".active",true);
+            registry.set(name+".account",account(name).toString());
             persist();
             if(creator!=null)creator.sendMessage("Bot ajouté au monde et au TAB.");
         }catch(Exception ex){
@@ -338,7 +339,8 @@ final class LarryDisplays implements Listener, CommandExecutor {
     private void move(){
         for(String name:List.copyOf(bots.keySet())){
             Mannequin m=bots.get(name);
-            if(m==null||!m.isValid())continue;
+            if(m==null)continue;
+            if(!m.isValid()){remove(name);continue;}
             Bag bag=bags.get(name);
             if(bag!=null)equip(m,bag);
             UUID id=following.get(name);
@@ -359,6 +361,9 @@ final class LarryDisplays implements Listener, CommandExecutor {
         }
     }
 
+    @EventHandler public void protectAt(org.bukkit.event.player.PlayerInteractAtEntityEvent e){
+        if(bots.containsValue(e.getRightClicked()))e.setCancelled(true);
+    }
     @EventHandler public void protect(org.bukkit.event.player.PlayerInteractEntityEvent e){
         if(bots.containsValue(e.getRightClicked()))e.setCancelled(true);
     }
@@ -371,6 +376,11 @@ final class LarryDisplays implements Listener, CommandExecutor {
             remove(name);
             return;
         }
+    }
+
+    String accountName(UUID id){
+        for(String name:registry.getKeys(false))if(id.toString().equals(registry.getString(name+".account")))return "[Bot] "+name;
+        return null;
     }
 
     private static UUID account(String name){

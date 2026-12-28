@@ -99,7 +99,7 @@ final class LarryInventory implements Listener,CommandExecutor {
         if(!allowed(p)||!core.authenticatedPlayer(p))return;
         UUID id=target.getUniqueId();
         if(p.getUniqueId().equals(id)){p.sendMessage("Utilise ton propre inventaire ou coffre.");return;}
-        if(blocked.contains(id)||joining.contains(id)||core.hasPending(id)){p.sendMessage("Données en cours de vérification ou en conflit.");return;}
+        if(blocked.contains(id)||joining.contains(id)||core.hasPending(id)||Files.exists(file(id,".conflict"))){p.sendMessage("Données en cours de vérification ou en conflit.");return;}
         Player live=target.getPlayer();
         if(live!=null&&(!core.authenticatedPlayer(live)||core.watching(live))){p.sendMessage("Inventaire temporairement indisponible.");return;}
         View view=new View(target,ender,live==null);
@@ -154,7 +154,9 @@ final class LarryInventory implements Listener,CommandExecutor {
     @EventHandler(priority=EventPriority.LOWEST) public void join(PlayerJoinEvent event){
         UUID id=event.getPlayer().getUniqueId();
         for(View v:List.copyOf(views))if(v.id.equals(id))v.close();
+        if(Files.exists(file(id,".conflict"))){blocked.add(id);return;}
         if(Files.exists(file(id,".pending"))){joining.add(id);apply(event.getPlayer());}
+        else try{Files.deleteIfExists(file(id,".base"));}catch(Exception ex){blocked.add(id);}
     }
 
     private void apply(Player live){
@@ -164,11 +166,15 @@ final class LarryInventory implements Listener,CommandExecutor {
             blocked.remove(id);
             try{
                 ItemStack[] before=load(id,".base"),after=load(id,".pending"),actual=read(live);
-                for(int i=0;i<SIZE;i++)if(!Objects.equals(before[i],after[i])&&!Objects.equals(actual[i],before[i])&&!Objects.equals(actual[i],after[i]))
-                    throw new IllegalStateException("Conflit case "+i);
+                int conflict=AntiDuplication.inventoryConflict(before,after,actual);
+                if(conflict>=0){
+                    store(id,".conflict",actual);
+                    throw new IllegalStateException("Conflit case "+conflict);
+                }
                 for(int i=0;i<SIZE;i++)if(!Objects.equals(before[i],after[i]))put(live,i,after[i]);
                 live.saveData();
                 Files.delete(file(id,".pending"));
+                Files.deleteIfExists(file(id,".base"));
                 live.sendMessage("Ton inventaire a été mis à jour par l’administration.");
             }catch(Exception ex){
                 blocked.add(id);
