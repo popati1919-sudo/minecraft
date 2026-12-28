@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'CONFIGURER-EDU-BEDROCK.ps1'
 $fixture = Join-Path ([IO.Path]::GetTempPath()) ('Larry-Edu-Test-' + [guid]::NewGuid().ToString('N'))
-function Get-CimInstance { @() }
-function Get-NetTCPConnection { @() }
-function Get-NetUDPEndpoint { @() }
+function Get-CimInstance { param($ClassName,$ErrorAction); @() }
+function Get-NetTCPConnection { param($State,$LocalPort,$ErrorAction); @() }
+function Get-NetUDPEndpoint { param($LocalPort,$ErrorAction); @() }
 function New-Fixture {
     param([string]$Root,[string]$FloodgateConfig)
     foreach ($folder in @("$Root/Velocity/plugins/Geyser-Velocity","$Root/Velocity/plugins/floodgate","$Root/Lobby/plugins/floodgate","$Root/SMP/plugins/floodgate")) {

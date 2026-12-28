@@ -61,15 +61,15 @@ function Set-YamlScalar {
     }
     $expectedIndent = if ([string]::IsNullOrEmpty($Section)) { 0 } else { $indent + 2 }
     $keyPattern = '^([ \t]*)' + [regex]::Escape($Key) + '[ \t]*:[ \t]*.*$'
-    $matches = @()
+    $keyIndexes = @()
     for ($i = $start; $i -lt $end; $i++) {
-        if ($lines[$i] -match $keyPattern -and [regex]::Match($lines[$i], '^[ \t]*').Value.Length -eq $expectedIndent) { $matches += $i }
+        if ($lines[$i] -match $keyPattern -and [regex]::Match($lines[$i], '^[ \t]*').Value.Length -eq $expectedIndent) { $keyIndexes += $i }
     }
-    if ($matches.Count -gt 0) {
-        $first = [int]$matches[0]
+    if ($keyIndexes.Count -gt 0) {
+        $first = [int]$keyIndexes[0]
         $prefix = [regex]::Match($lines[$first], '^([ \t]*' + [regex]::Escape($Key) + '[ \t]*:[ \t]*)').Groups[1].Value
         $lines[$first] = $prefix + $Value
-        if ($matches.Count -gt 1) { foreach ($duplicate in @($matches | Select-Object -Skip 1 | Sort-Object -Descending)) { $lines.RemoveAt([int]$duplicate) } }
+        if ($keyIndexes.Count -gt 1) { foreach ($duplicate in @($keyIndexes | Select-Object -Skip 1 | Sort-Object -Descending)) { $lines.RemoveAt([int]$duplicate) } }
     }
     else {
         $newLine = (' ' * $expectedIndent) + $Key + ': ' + $Value
