@@ -2,7 +2,7 @@ name: Package serveur complet Larry SMP
 
 on:
   push:
-    branches: [main, "migration/paper-26.4.1"]
+    branches: [main, "migration/paper-26.4.1", larry-corrections]
     paths:
       - "assets/server-icon.png"
       - ".github/workflows/server-package.yml"
