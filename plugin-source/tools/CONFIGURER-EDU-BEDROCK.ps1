@@ -68,7 +68,7 @@ function Set-YamlScalar {
     foreach ($line in [regex]::Split($Body, '\r\n|\n|\r')) { $lines.Add($line) }
     if ([string]::IsNullOrEmpty($Section)) { $start = 0; $end = $lines.Count; $indent = 0 }
     else {
-        $sectionPattern = '^([ \t]*)' + [regex]::Escape($Section) + '[ \t]*:[ \t]*(?:#.*)?$'
+        $sectionPattern = '^' + [regex]::Escape($Section) + '[ \t]*:[ \t]*(?:#.*)?$'
         $sections = @()
         for ($i = 0; $i -lt $lines.Count; $i++) { if ($lines[$i] -match $sectionPattern) { $sections += $i } }
         if ($sections.Count -eq 0) {
@@ -79,15 +79,17 @@ function Set-YamlScalar {
         if ($sections.Count -ne 1) { throw "Section YAML '$Section' presente $($sections.Count) fois. Corrige les sections dupliquees avant de continuer." }
         $start = [int]$sections[0] + 1
         $indent = [regex]::Match($lines[$start - 1], '^[ \t]*').Value.Length
+        $childIndent = $null
         $end = $lines.Count
         for ($i = $start; $i -lt $lines.Count; $i++) {
-            if ($lines[$i] -match '^([ \t]*)[^ \t#][^:]*:[ \t]*(?:#.*)?$') {
+            if ($lines[$i] -match '^([ \t]*)[^ \t#]') {
                 $candidateIndent = [regex]::Match($lines[$i], '^[ \t]*').Value.Length
                 if ($candidateIndent -le $indent) { $end = $i; break }
+                if ($null -eq $childIndent) { $childIndent = $candidateIndent }
             }
         }
     }
-    $expectedIndent = if ([string]::IsNullOrEmpty($Section)) { 0 } else { $indent + 2 }
+    $expectedIndent = if ([string]::IsNullOrEmpty($Section)) { 0 } elseif ($null -ne $childIndent) { $childIndent } else { $indent + 2 }
     $keyPattern = '^([ \t]*)' + [regex]::Escape($Key) + '[ \t]*:[ \t]*.*$'
     $keyIndexes = @()
     for ($i = $start; $i -lt $end; $i++) {
