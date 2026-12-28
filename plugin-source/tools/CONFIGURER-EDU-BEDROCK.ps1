@@ -29,13 +29,30 @@ Get-ChildItem -LiteralPath $proxyPlugins -Filter 'config.yml' -File -Recurse | W
 if ($geyserCandidates.Count -ne 1) { throw "Configuration Geyser absente ou ambigue dans Velocity/plugins : $($geyserCandidates.Count) candidat(s)." }
 $geyserPath = $geyserCandidates[0].Path
 $geyserBody = $geyserCandidates[0].Body
-$sectionMatch = [regex]::Match($geyserBody, '(?m)^bedrock\s*:\s*\r?\n(?<section>(?:[ \t]+.*(?:\r?\n|$))*)')
-if (!$sectionMatch.Success -or [regex]::Matches($geyserBody, '(?m)^bedrock\s*:').Count -ne 1) { throw 'Section bedrock absente ou ambigue.' }
-$section = $sectionMatch.Groups['section'].Value
-$portRegex = '(?m)^([ \t]+port[ \t]*:[ \t]*)[^\r\n]*'
-if ([regex]::Matches($section, $portRegex).Count -ne 1) { throw 'bedrock.port absent ou ambigu dans la configuration Geyser.' }
-$newSection = [regex]::Replace($section, $portRegex, '$1' + '19132', 1)
-$nextGeyser = $geyserBody.Substring(0, $sectionMatch.Groups['section'].Index) + $newSection + $geyserBody.Substring($sectionMatch.Groups['section'].Index + $section.Length)
+# Retire un eventuel BOM et lit le port dans la section YAML bedrock,
+# sans supposer que les commentaires/lignes vides sont absents.
+$geyserBody = $geyserBody.TrimStart([char]0xFEFF)
+$newline = if ($geyserBody.Contains("`r`n")) { "`r`n" } else { "`n" }
+$geyserLines = [regex]::Split($geyserBody, "`r`n|`n|`r")
+$bedrockIndexes = @()
+for ($i=0; $i -lt $geyserLines.Length; $i++) {
+    if ($geyserLines[$i] -match '^bedrock[ `t]*:[ `t]*(?:#.*)?$') { $bedrockIndexes += $i }
+}
+if ($bedrockIndexes.Count -ne 1) { throw "Section bedrock absente ou ambigue dans la configuration Geyser." }
+$sectionStart = $bedrockIndexes[0] + 1
+$sectionEnd = $geyserLines.Length
+for ($i=$sectionStart; $i -lt $geyserLines.Length; $i++) {
+    if ($geyserLines[$i] -match '^[^ `t#][^:]*:[ `t]*(?:#.*)?$') { $sectionEnd = $i; break }
+}
+$portIndexes = @()
+for ($i=$sectionStart; $i -lt $sectionEnd; $i++) {
+    if ($geyserLines[$i] -match '^([ `t]+port[ `t]*:[ `t]*)[^\r\n]*$') { $portIndexes += $i }
+}
+if ($portIndexes.Count -ne 1) { throw "bedrock.port absent ou ambigu dans la configuration Geyser." }
+$portLine = $geyserLines[$portIndexes[0]]
+$portIndent = [regex]::Match($portLine, '^([ `t]+port[ `t]*:[ `t]*)').Groups[1].Value
+$geyserLines[$portIndexes[0]] = $portIndent + '19132'
+$nextGeyser = [string]::Join($newline, $geyserLines)
 $authRegex = '(?m)^([ \t]*auth-type[ \t]*:[ \t]*)[^\r\n]*'
 if ([regex]::Matches($nextGeyser, $authRegex).Count -ne 1) { throw 'auth-type absent ou ambigu dans la configuration Geyser.' }
 $nextGeyser = [regex]::Replace($nextGeyser, $authRegex, '$1' + 'floodgate', 1)
