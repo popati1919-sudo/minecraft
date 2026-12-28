@@ -17,7 +17,7 @@ function Assert-LarryStopped($Processes, $Listeners){
         if($role){$active += "$role (PID $($proc.ProcessId))"}
     }
     foreach($port in @($Listeners | Sort-Object -Unique)){
-        if($port -in 25565,25566,25567){$active += "TCP $port"}
+        if($port -in 25564,25565,25566,25567){$active += "TCP $port"}
     }
     if($active.Count){
         throw ("Configuration suspendue : "+($active -join ', ')+". Tape end dans Velocity et stop dans chaque console Paper ouverte. Attends leur fermeture puis recommence.")
@@ -26,10 +26,13 @@ function Assert-LarryStopped($Processes, $Listeners){
 $javaProcesses = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" -ErrorAction Stop)
 $tcpPorts = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | ForEach-Object { $_.Port })
 Assert-LarryStopped -Processes $javaProcesses -Listeners $tcpPorts
-$geyser=Join-Path $root 'Velocity/plugins/Geyser-Velocity/config.yml'
-$flood=Join-Path $root 'Velocity/plugins/floodgate/config.yml'
+$eduGeyser=Join-Path $root 'Velocity/plugins/Geyser-Velocity/config.yml'
+$eduFlood=Join-Path $root 'Velocity/plugins/floodgate/config.yml'
 $key=Join-Path $root 'Velocity/plugins/floodgate/key.pem'
-foreach($path in @($geyser,$flood,$key)){
+$geyser=Join-Path $root 'Bedrock-Velocity/plugins/Geyser-Velocity/config.yml'
+$flood=Join-Path $root 'Bedrock-Velocity/plugins/floodgate/config.yml'
+$bedrockKey=Join-Path $root 'Bedrock-Velocity/plugins/floodgate/key.pem'
+foreach($path in @($eduGeyser,$eduFlood,$key,$geyser,$flood,$bedrockKey)){
     if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw "Fichier manquant : $path. Lance Velocity une fois, puis arrete-le."}
 }
 # Edit existing scalar settings only. Do not replace the whole YAML file, prefixes,
@@ -40,14 +43,22 @@ function Set-Scalar([string]$body,[string]$name,[string]$value){
     return $regex.Replace($body,('$'+'{1}'+$value),1)
 }
 $utf8=[System.Text.UTF8Encoding]::new($false)
+$eg=[IO.File]::ReadAllText($eduGeyser)
+$ef=[IO.File]::ReadAllText($eduFlood)
 $g=[IO.File]::ReadAllText($geyser)
 $f=[IO.File]::ReadAllText($flood)
-$nextG=Set-Scalar $g 'auth-type' 'floodgate'
-$nextF=Set-Scalar $f 'send-floodgate-data' 'true'
-# New EduGeyser versions use only NetherNet; older generated configs may have a transport key.
-if([regex]::IsMatch($nextG,'(?m)^[ \t]*transport[ \t]*:')){
-    $nextG=Set-Scalar $nextG 'transport' 'nethernet'
+function Set-BedrockPort([string]$body,[string]$port){
+    $pattern='(?m)(^bedrock:[ \t]*\r?\n(?:^[ \t].*\r?\n)*?^[ \t]+port:[ \t]*)[^\r\n]*'
+    if([regex]::Matches($body,$pattern).Count -ne 1){throw "bedrock.port absent ou ambigu dans une configuration Geyser."}
+    return [regex]::Replace($body,$pattern,('$'+'{1}'+$port),1)
 }
+$nextEG=Set-Scalar $eg 'auth-type' 'floodgate'
+$nextEG=Set-BedrockPort $nextEG '19133'
+if([regex]::IsMatch($nextEG,'(?m)^[ \t]*transport[ \t]*:')){$nextEG=Set-Scalar $nextEG 'transport' 'nethernet'}
+$nextEF=Set-Scalar $ef 'send-floodgate-data' 'true'
+$nextG=Set-Scalar $g 'auth-type' 'floodgate'
+$nextG=Set-BedrockPort $nextG '19132'
+$nextF=Set-Scalar $f 'send-floodgate-data' 'true'
 $backup=Join-Path $root ('Sauvegardes/Edu-config-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N'))
 $targets=@()
 foreach($server in @('Lobby','SMP')){
@@ -56,8 +67,12 @@ foreach($server in @('Lobby','SMP')){
     $targets+= [pscustomobject]@{Server=$server;Path=(Join-Path $folder 'floodgate/key.pem')}
 }
 [IO.Directory]::CreateDirectory($backup)|Out-Null
+Copy-Item -LiteralPath $eduGeyser -Destination (Join-Path $backup 'edu-geyser-config.yml')
+Copy-Item -LiteralPath $eduFlood -Destination (Join-Path $backup 'edu-floodgate-config.yml')
 Copy-Item -LiteralPath $geyser -Destination (Join-Path $backup 'geyser-config.yml')
 Copy-Item -LiteralPath $flood -Destination (Join-Path $backup 'floodgate-config.yml')
+Copy-Item -LiteralPath $key -Destination (Join-Path $backup 'education-floodgate-key.pem')
+Copy-Item -LiteralPath $bedrockKey -Destination (Join-Path $backup 'bedrock-floodgate-key.pem')
 foreach($target in $targets){
     if(Test-Path -LiteralPath $target.Path){Copy-Item -LiteralPath $target.Path -Destination (Join-Path $backup ($target.Server+'-key.pem'))}
 }
@@ -70,9 +85,13 @@ function Write-Config([string]$path,[string]$body){
     }finally{if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp -Force}}
 }
 try{
+    if($eg -cne $nextEG){Write-Config $eduGeyser $nextEG}
+    if($ef -cne $nextEF){Write-Config $eduFlood $nextEF}
     if($g -cne $nextG){Write-Config $geyser $nextG}
     if($f -cne $nextF){Write-Config $flood $nextF}
     $hash=(Get-FileHash -LiteralPath $key -Algorithm SHA256).Hash
+    Copy-Item -LiteralPath $key -Destination $bedrockKey -Force
+    if((Get-FileHash -LiteralPath $bedrockKey -Algorithm SHA256).Hash -ne $hash){throw "Cle Floodgate non conforme sur Bedrock-Velocity"}
     foreach($target in $targets){
         [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target.Path))|Out-Null
         if(!(Test-Path -LiteralPath $target.Path) -or (Get-FileHash -LiteralPath $target.Path -Algorithm SHA256).Hash -ne $hash){
@@ -84,7 +103,7 @@ try{
     Write-Warning "Configuration interrompue. Sauvegarde des fichiers precedents : $backup. Ne demarre pas le reseau avant verification."
     throw
 }
-Write-Host "EduFloodgate configure sur Velocity, Lobby et SMP. Cle du proxy inchangee."
+Write-Host "Geyser/Floodgate officiels configures sur Bedrock-Velocity (19132)."
 Write-Host "Sauvegarde : $backup"
-Write-Host "Demarre Lobby, SMP, puis Velocity. Bedrock : port 19132 TCP et UDP."
+Write-Host "EduGeyser/EduFloodgate conserves sur Velocity Education (19133). Cle Floodgate partagee avec les backends."
 Write-Host "Education : utilise l'identifiant de connexion affiche par EduGeyser. Teste avec geyser connectiontest dans la console Velocity."
