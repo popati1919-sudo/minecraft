@@ -97,6 +97,8 @@ jobs:
           test -n "$GRIM_URL"
           curl -fL "$GRIM_URL" -o package/LarrySMP-Server-Ready/plugins/GrimAC.jar
           test -s package/LarrySMP-Server-Ready/plugins/ViaVersion.jar
+          mkdir -p package/LarrySMP-Server-Ready/plugins/ViaVersion
+          printf '%s\n' 'fix-1_21-placement-rotation: false' > package/LarrySMP-Server-Ready/plugins/ViaVersion/config.yml
           test -s package/LarrySMP-Server-Ready/plugins/ViaBackwards.jar
           test -s package/LarrySMP-Server-Ready/plugins/GrimAC.jar
           mkdir -p package/LarrySMP-Server-Ready/plugins/GrimAC

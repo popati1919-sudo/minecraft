@@ -78,8 +78,6 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     LarryTravel travel(){return travel;}
     private LarryLobby voidLobby;
     private File dataFile;
-    private boolean newVillageAllowed;
-    boolean allowNewVillage(){return newVillageAllowed;}
     static boolean lobbyTabAllowed(String name){return Set.of("register","login","smp","helps","ram","mute","unmute","banip","listban","ac","modo","tp").contains(name);}
     @EventHandler(priority=org.bukkit.event.EventPriority.HIGHEST)
     public void filterLobbyCommands(org.bukkit.event.player.PlayerCommandSendEvent event){
@@ -110,9 +108,6 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         try {
             File featuresFile=new File(getDataFolder(),"features.yml");
             Path initialized=getDataFolder().toPath().resolve("data-initialized");
-            Path survivalWorld=getServer().getWorldContainer().toPath().resolve(getConfig().getString("smp-spawn.survival-world","world"));
-            boolean existingWorld=Files.exists(survivalWorld.resolve("level.dat"))||Files.exists(survivalWorld.resolve("level.dat_old"))||Files.exists(survivalWorld.resolve("region"))||Files.exists(survivalWorld.resolve("dimensions"))||Files.exists(survivalWorld.resolve("larry-smp-village.properties"));
-            newVillageAllowed=!existingWorld&&!Files.exists(initialized)&&!dataFile.exists()&&!featuresFile.exists();
             LarryPersistence.snapshot(this);
             if (Files.exists(initialized) || dataFile.exists() != featuresFile.exists()) {
                 if (!dataFile.isFile() || !featuresFile.isFile()) throw new IOException("data.yml ou features.yml manquant");
@@ -649,9 +644,10 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                     if(!isLpcAdminSender(sender)){reply(sender,"Permission insuffisante.");return true;}
                     Player player=requirePlayer(sender);
                     if(player!=null){
-                        if(args.length!=0)reply(sender,"Usage : /setspawn");
-                        else if(smpSpawn==null)reply(sender,"Village désactivé.");
-                        else smpSpawn.setSpawn(player);
+                        if(smpSpawn==null)reply(sender,"Village désactivé.");
+                        else if(args.length==0)smpSpawn.setSpawn(player);
+                        else if(args.length==1&&args[0].equalsIgnoreCase("village"))smpSpawn.searchVillage(player);
+                        else reply(sender,"Usage : /setspawn [village]");
                     }
                     return true;
                 }
@@ -1236,6 +1232,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if(command.getName().equalsIgnoreCase("setspawn"))return sender instanceof Player p&&p.hasPermission("larpers.admin")&&authenticatedPlayer(p)&&args.length==1&&"village".startsWith(args[0].toLowerCase(Locale.ROOT))?List.of("village"):List.of();
         if (command.getName().equalsIgnoreCase("invsee") && args.length == 1 && isStaff(sender)) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
             return java.util.stream.Stream.concat(Bukkit.getOnlinePlayers().stream().map(Player::getName),botNames().stream())

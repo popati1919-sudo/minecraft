@@ -138,6 +138,22 @@ public final class AntiDuplicationTest {
         check(!ClanSkills.newWeek("2026-W48","2026-W48")&&!ClanSkills.newWeek("2026-W49","2026-W48")&&ClanSkills.newWeek("2026-W48","2026-W49"),"once per week even clock rollback");
     }
     public static void main(String[] args)throws Exception{
+        VillageSite site=new VillageSite();
+        check(site.inspect(0,0,69,63,false,false)==null && site.base()==69,"village uses natural spawn height");
+        check(site.inspect(35,42,62,63,true,false)==null,"small isolated pond");
+        check(site.inspect(0,10,67,63,true,false)!=null,"arrival remains dry");
+        check(site.inspect(-105,0,65,63,true,false)!=null,"west exit remains dry");
+        check(site.inspect(0,103,65,63,false,true)!=null,"south exit requires stable ground");
+        check(site.inspect(0,-103,109,63,false,false)!=null,"steep exit rejected");
+        check(!VillageSite.needed(117,111)&&VillageSite.needed(105,2),"margin ignored except paths");
+        VillageSite flood=new VillageSite();
+        String why=null;
+        for(int x=12;x<90&&why==null;x++)for(int z=12;z<90&&why==null;z++)why=flood.inspect(x,z,64,63,true,false);
+        check(why!=null,"extensive water rejected");
+        String spawnCode=java.nio.file.Files.readString(java.nio.file.Path.of("src/main/java/ca/larperscoin/smp/LarrySmpSpawn.java"));
+        String init=spawnCode.substring(spawnCode.indexOf("void initialize()"),spawnCode.indexOf("private void beginBuild()"));
+        check(!init.contains("prepareCandidates();")&&!init.contains("nextCandidate();")&&!init.contains("beginBuild();"),"no auto village");
+        check(spawnCode.indexOf("prepareCandidates();")==spawnCode.lastIndexOf("prepareCandidates();")&&spawnCode.indexOf("prepareCandidates();")>spawnCode.indexOf("boolean searchVillage(Player p)"),"single admin entry point");
         String guide="§2Inventaires§r\n\n/endersee Alex\n/fakeplayer reprendre Bot_123 150\n"+"Une longue page de caractères accentués. ".repeat(24);
         var sheets=BookPages.split(guide);
         check(sheets.size()>1,"long guide is paginated");

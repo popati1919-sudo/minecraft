@@ -1,5 +1,5 @@
 name: LarpersCoin
-version: 1.1.0
+version: 1.1.1
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
 api-version: '26.4.1'
@@ -22,8 +22,8 @@ commands:
     description: Rejoindre le village Larry SMP
     usage: /spawn
   setspawn:
-    description: Définir le point de spawn du SMP à sa position
-    usage: /setspawn
+    description: Définir le spawn ou rechercher un site vierge pour le village
+    usage: /setspawn [village]
     permission: larpers.admin
   bed:
     description: Retourner à son lit de réapparition valide
