@@ -1,18 +1,18 @@
 $ErrorActionPreference='Stop'
 $source = Join-Path $PSScriptRoot 'CONFIGURER-EDU-BEDROCK.ps1'
 $dest = Join-Path $env:RUNNER_TEMP ('Larry test '+[guid]::NewGuid().ToString('N'))
-$g = Join-Path $dest 'Velocity/plugins/Geyser-Velocity'
-$f = Join-Path $dest 'Velocity/plugins/floodgate'
-foreach($folder in @($g,$f,"$dest/Lobby/plugins","$dest/SMP/plugins")){
+$geyserFixture = Join-Path $dest 'Velocity/plugins/Geyser-Velocity'
+$floodFixture = Join-Path $dest 'Velocity/plugins/floodgate'
+foreach($folder in @($geyserFixture,$floodFixture,"$dest/Lobby/plugins","$dest/SMP/plugins")){
     [IO.Directory]::CreateDirectory($folder) | Out-Null
 }
-[IO.File]::WriteAllText("$g/config.yml","auth-type: online")
-[IO.File]::WriteAllText("$f/config.yml","send-floodgate-data: false")
-[IO.File]::WriteAllText("$f/key.pem","fixture")
+[IO.File]::WriteAllText("$geyserFixture/config.yml","auth-type: online")
+[IO.File]::WriteAllText("$floodFixture/config.yml","send-floodgate-data: false")
+[IO.File]::WriteAllText("$floodFixture/key.pem","fixture")
 function Get-CimInstance { [pscustomobject]@{ProcessId=123;CommandLine='javaw.exe -Xmx3G net.minecraft.client.main.Main'} }
 . $source -Reseau $dest
-if([IO.File]::ReadAllText("$g/config.yml") -ne 'auth-type: floodgate'){throw 'Geyser'}
-if([IO.File]::ReadAllText("$f/config.yml") -ne 'send-floodgate-data: true'){throw 'Floodgate'}
+if([IO.File]::ReadAllText("$geyserFixture/config.yml") -ne 'auth-type: floodgate'){throw 'Geyser'}
+if([IO.File]::ReadAllText("$floodFixture/config.yml") -ne 'send-floodgate-data: true'){throw 'Floodgate'}
 foreach($backend in 'Lobby','SMP'){
     if([IO.File]::ReadAllText("$dest/$backend/plugins/floodgate/key.pem") -ne 'fixture'){throw 'key'}
 }
