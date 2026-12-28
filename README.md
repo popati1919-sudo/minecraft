@@ -1,6 +1,6 @@
 # Larry SMP 26.4.1
 
-> **Migration 26.4.1 en test.** Les packs sélectionnent Paper stable en priorité, puis bêta pour cette même version. Tester sur une copie des mondes, comptes et configurations avant déploiement. Conserver le serveur précédent et sa sauvegarde complète pour le retour arrière.
+**Paper 26.4.1 est la version cible du projet.** Les workflows téléchargent Paper 26.4.1 (build stable si disponible, sinon bêta de cette version) pour les paquets serveur et réseau. Java 25 est requis.
 
 Plugin Paper pour le serveur **Larry SMP**, avec monnaie Larry et systèmes communautaires. Le dépôt contient le code source, les ressources, le script Windows et le workflow GitHub Actions.
 
@@ -96,7 +96,7 @@ Onglet **Actions** → workflow **Build Larry SMP**. L'artefact s'appelle `Larry
 Les soldes sont dans `plugins/LarpersCoin/data.yml`; clans, quêtes, coffre partagé et hôtel des ventes sont dans `plugins/LarpersCoin/features.yml`.
 
 ## État et limites à connaître
-Ce dépôt reste en développement et ne doit pas encore être considéré comme prêt pour la production. Les échanges, quêtes, niveaux/rôles de clans et hôtel des ventes ont une première implémentation côté code, mais les tests automatisés et les essais sur un vrai serveur Paper 26.4.1 ne sont pas encore confirmés. Les menus Larry utilisent une bordure commune et des recherches par chat compatibles avec Bedrock. Le menu primes et la recherche AH sont ajoutés dans la version 1.0.2. La version 1.0.3 ajoute le menu de loterie administrable et les préfixes de rang dans le chat et le tab. EduGeyser/EduFloodgate sont empaquetés automatiquement; les connexions Bedrock et hors-ligne doivent encore être testées sur le serveur réel.
+Ce dépôt est compilé et empaqueté pour Paper 26.4.1. Le workflow de génération du serveur autonome a réussi; les essais de connexion et de gameplay restent à faire sur une instance de test. Les tests automatisés et la compilation du plugin sont exécutés par GitHub Actions. Les essais de connexion et de gameplay sur un serveur Paper 26.4.1 réel restent à faire. Les menus Larry utilisent une bordure commune et des recherches par chat compatibles avec Bedrock. Le menu primes et la recherche AH sont ajoutés dans la version 1.0.2. La branche `larry-corrections` contient également les commandes `/fakeplayer` et `/holo`, ainsi que la gestion des inventaires de bots. EduGeyser/EduFloodgate sont empaquetés automatiquement; les connexions Bedrock et hors-ligne doivent encore être testées sur le serveur réel.
 
 Consulter [docs/STATUS.md](docs/STATUS.md) pour le suivi des fonctions, [docs/CONFIGURATION.md](docs/CONFIGURATION.md) pour les permissions et [CHANGELOG.txt](CHANGELOG.txt) pour les changements de la version 1.0.0.
 
