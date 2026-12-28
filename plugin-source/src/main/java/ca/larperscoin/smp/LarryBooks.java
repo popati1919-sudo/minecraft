@@ -59,6 +59,7 @@ final class LarryBooks {
         "Sac d’un bot\n\nLa première case équipe la main droite. La dernière ligne contient aussi quatre cases de rangement. Ferme pour enregistrer."
     );
     static final List<String> BOTS=List.of(
+        "Suggestions TAB\n\n/fakeplayers et /fakeplayer sont équivalents. Ajoute une espace puis TAB après chaque argument pour voir les choix.",
         "Menu des bots\n\n/fakeplayer\nOuvre la gestion.\n/fakeplayer menu Sam\nOuvre la fiche de Sam. Remplace Sam par le nom du bot. /fakeplayer help rouvre ce livre.",
         "Créer un bot\n\n/fakeplayer ajouter Sam\n\n3 à 16 caractères. Lettres anglaises, chiffres et _. Maximum 20 bots. Le TAB indique [Bot].",
         "Gérer les bots\n\n/fakeplayer liste\n/fakeplayer retirer Sam\n/fakeplayer vider\n\nAttention, vider retire tous les bots actifs.",

@@ -29,14 +29,6 @@ final class LarryDisplays implements Listener, CommandExecutor {
         for(String name:List.of("holo","fakeplayer")) {
             var cmd=Objects.requireNonNull(plugin.getCommand(name));
             cmd.setExecutor(this);
-            cmd.setTabCompleter((sender,c,label,args)->{
-                if(!sender.hasPermission("larpers.admin")) return List.of();
-                List<String> choices=args.length==1 ? (name.equals("holo") ?
-                    List.of("help","creer","retirer","actualiser") : List.of("help","ajouter","retirer","liste","vider","menu","suivre","stop","ici","tp","skin","soin","frapper","saluer","solde","donner","reprendre")) :
-                    args.length==2 && name.equals("fakeplayer") && !args[0].equalsIgnoreCase("ajouter") ?
-                    List.copyOf(bots.keySet()) : List.of();
-                return choices.stream().filter(x->x.startsWith(args[args.length-1].toLowerCase(Locale.ROOT))).toList();
-            });
         }
         Bukkit.getPluginManager().registerEvents(this,plugin);
         if(plugin.getConfig().getBoolean("network.auth-only",false))return;

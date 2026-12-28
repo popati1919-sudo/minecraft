@@ -3001,6 +3001,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         Collection<String> choices=List.of();
         switch(cmd){
             case "helps" -> {if(n==1)choices=helpTopics(staff,admin);}
+            case "fakeplayer","fakeplayers","holo","setspawn" -> {
+                if(p!=null&&!lobby&&admin)choices=LarrySuggestions.options(cmd,a,admin,core.botNames(),tabPlayers(s,false));
+            }
             case "shop" -> {
                 if(n==1)choices=List.of("search","buy","sell");
                 else if(n==2&&(first.equals("buy")||first.equals("search")))choices=SHOP.keySet();
@@ -3081,7 +3084,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     else if(n==2)switch(first){
                         case "market" -> choices=List.of("increase","edit","move");
                         case "event" -> choices=List.of("list","start","stop","status");
-                        case "reset" -> {var names=new ArrayList<>(tabPlayers(s,false));for(OfflinePlayer offline:Bukkit.getOfflinePlayers())if(offline.getName()!=null)names.add(offline.getName());choices=names;}
+                        case "reset" -> choices=tabKnownPlayers(s);
                         case "ip" -> choices=List.of(plugin.getConfig().getString("server-display.ip","larry-smp.ca"));
                         case "journalmodo" -> choices=List.of("1","2","3","4","5");
                     }
@@ -3095,9 +3098,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     else if(n==5&&first.equals("market")&&second.equals("move"))choices=AISLES;
                 }
             }
-            case "rank","freeze","invsee" -> {
+            case "rank","freeze","invsee","endersee" -> {
                 if(n==1&&(cmd.equals("rank")?admin:staff)){
-                    var targets=new ArrayList<>(tabPlayers(s,false));
+                    boolean inventory=cmd.equals("invsee")||cmd.equals("endersee");
+                    var targets=new ArrayList<>(inventory?tabKnownPlayers(s):tabPlayers(s,false));
+                    if(inventory&&p!=null)targets.removeIf(p.getName()::equalsIgnoreCase);
                     if(cmd.equals("invsee"))targets.addAll(core.botNames());
                     choices=targets;
                 }
@@ -3107,8 +3112,6 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             case "tp" -> {if(n==1&&(p!=null&&staff&&watch.active(p)||s.hasPermission("minecraft.command.teleport")))choices=tabPlayers(s,true);}
             default -> { }
         }
-        String prefix=a[n-1].toLowerCase(Locale.ROOT);
-        return choices.stream().filter(Objects::nonNull).filter(v->v.toLowerCase(Locale.ROOT).startsWith(prefix))
-            .distinct().sorted(String.CASE_INSENSITIVE_ORDER).limit(1000).toList();
+        return LarrySuggestions.filter(choices,a[n-1]);
     }
 }

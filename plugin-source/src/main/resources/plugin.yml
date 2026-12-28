@@ -1,5 +1,5 @@
 name: LarpersCoin
-version: 1.1.1
+version: 1.1.2
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
 api-version: '26.4.1'
@@ -12,6 +12,7 @@ commands:
     permission: larpers.admin
     usage: /holo help | creer | retirer | actualiser
   fakeplayer:
+    aliases: [fakeplayers]
     description: Gestion des mannequins dans le monde et le TAB du SMP
     permission: larpers.admin
     usage: /fakeplayer [help|menu|ajouter|retirer|liste|vider|suivre|stop|ici|tp|skin|soin|frapper|saluer|solde|donner|reprendre] [nom] [valeur]

@@ -26,13 +26,6 @@ final class LarryInventory implements Listener,CommandExecutor {
         for(String label:List.of("invsee","endersee")){
             var cmd=Objects.requireNonNull(core.getCommand(label));
             cmd.setExecutor(this);
-            cmd.setTabCompleter((sender,c,alias,args)->{
-                if(args.length!=1||!allowed(sender))return List.of();
-                var names=new TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
-                for(Player p:Bukkit.getOnlinePlayers())if(!(sender instanceof Player v)||v.canSee(p))names.add(p.getName());
-                if(label.equals("invsee"))names.addAll(core.botNames());
-                return names.stream().filter(n->n.toLowerCase(Locale.ROOT).startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
-            });
         }
         Bukkit.getPluginManager().registerEvents(this,core);
         Bukkit.getScheduler().runTaskTimer(core,this::tick,10,10);
