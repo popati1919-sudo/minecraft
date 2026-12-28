@@ -23,7 +23,8 @@ function Assert-Configured {
     if ([regex]::Matches($flood, '(?m)^send-floodgate-data:[ \t]*true$').Count -ne 1) { throw "Floodgate option incorrecte dans $Root." }
     if ([regex]::Matches($flood, '(?m)^send-floodgate-data:').Count -ne 1) { throw "Cle Floodgate dupliquee dans $Root." }
     $geyser = [IO.File]::ReadAllText("$Root/Velocity/plugins/Geyser-Velocity/config.yml")
-    if ($geyser -cnotmatch '(?m)^  bedrock:\r?\n    port: 19134\r?[ \t]*19132$').Count -ne 1) { throw "Port Geyser incorrect dans $Root." }
+    if ($geyser -cnotmatch '(?m)^  bedrock:\r?\n    port: 19134\r?$') { throw 'Nested bedrock modified.' }
+    if ([regex]::Matches($geyser, '(?m)^  port:[ \t]*19132$').Count -ne 1) { throw "Port Geyser incorrect dans $Root." }
     if ($geyser -notmatch '(?m)^  auth-type:[ \t]*floodgate$') { throw "Auth-type Geyser incorrect dans $Root." }
     $sourceHash = (Get-FileHash "$Root/Velocity/plugins/floodgate/key.pem" -Algorithm SHA256).Hash
     foreach ($server in 'Lobby','SMP') {
