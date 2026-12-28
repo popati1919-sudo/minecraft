@@ -59,10 +59,6 @@ jobs:
           test -n "$velocity_url"
           curl -fL "$velocity_url" -o "$ROOT/Velocity/velocity.jar"
 
-          # Geyser officiel sur l'unique proxy Velocity : Java + Bedrock 26.4.1.
-          curl --retry 3 -fL "https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/velocity" -o "$ROOT/Velocity/plugins/Geyser-Velocity.jar"
-          test -s "$ROOT/Velocity/plugins/Geyser-Velocity.jar"
-
           lp_meta="$(curl -fsSL https://metadata.luckperms.net/data/downloads)"
           lp_url="$(echo "$lp_meta" | jq -r '.downloads.bukkit // empty')"
           test -n "$lp_url"
@@ -113,7 +109,7 @@ jobs:
           done
 
           # GrimAC sur le SMP uniquement; build compatible avec Paper 26.4.1.
-          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.4%22%5D&loaders=%5B%22paper%22%5D')"
+          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.4.x%22%5D&loaders=%5B%22paper%22%5D')"
           grim_url="$(echo "$grim_meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
           test -n "$grim_url"
           curl -fL "$grim_url" -o "$ROOT/SMP/plugins/GrimAC.jar"
