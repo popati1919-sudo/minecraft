@@ -16,7 +16,7 @@ Le pack réseau reçoit Java sur Velocity TCP 25565. Le proxy essaie d’abord L
 | Versions | Java 25, API Paper 26.4.1.build.+ et Paper 26.4.1 stable ou bêta. Les commentaires de Via ciblent les clients 26.4.1. | Relever les builds réels. Tester chaque client 26.3, 26.4 et 26.4.1 séparément. |
 | Accueil | Boussole vers smp et authentification dans le Lobby. | Vérifier le monde vide, la position d’arrivée sans chute, les NPC, le PvP désactivé et le retour au Lobby. |
 | Capacité | Lobby 500, SMP 100, affichage Velocity 100. NetworkQueue plafonne à 100. | Simuler la saturation en préproduction, vérifier l’ordre, les départs et la priorité du personnel. |
-| Rangs | Le script de groupes affiche notamment admin et moderator. | Comparer les permissions effectives aux quatre rôles souhaités OWNER, ADMIN, MOD et JOUEUR. Vérifier /modo help, /freeze, /vanish, /mute, /banip, /listban et le refus de /ram au joueur. |
+| Rangs | Le script de groupes affiche notamment admin et modo. | Comparer les permissions effectives aux quatre rôles souhaités OWNER, ADMIN, MOD et JOUEUR. Vérifier /modo help, /freeze, /vanish, /mute, /banip, /listban et le refus de /ram au joueur. |
 | Économie | Larry Coins, /shop, /sell, /ah, /trade et /history. Taxe de base de 5 % via economy.sale-tax-percent, modifiable selon les avantages de clan. | Vendre pour 100 sans bonus au taux de base et vérifier un net de 95. Contrôler le solde après reconnexion, les recherches avec + et les exclusions élytres, netherite, débris antiques et balises. |
 | Déplacement | CombatPolicy définit 20 s après combat et 30 s entre déplacements. | Tester /bed et /spawn avant et après expiration, puis /setspawn avec un administrateur. Vérifier la protection du spawn et la construction libre ailleurs. |
 | Antitriche | Grim journalise et alerte. Le module interne est distinct et sa sanction automatique est désactivée dans le modèle SMP. | Contrôler les alertes staff, les éventuelles corrections de position et les journaux sur les trois éditions. |
@@ -45,13 +45,13 @@ Le pack autonome place LarpersCoin, LuckPerms, GrimAC, WorldEdit, WorldGuard et 
 ## Exploitation
 
 1. Choisir le workflow réseau pour la topologie à trois processus. BUILD-PLUGIN.bat compile uniquement le plugin. Conserver le ZIP et la révision utilisés avec la liste exacte des JAR obtenus.
-2. Sur une installation de test, lire LISEZ-MOI.txt et vérifier les EULA. Démarrer Velocity une première fois avec DEMARRER-VELOCITY-INITIAL.bat puis l’arrêter après génération. CONFIGURER-RESEAU.bat appelle CONFIGURER-BEDROCK.bat pour préparer le pont et les clés.
-3. START-NETWORK.bat attend le Lobby, puis le SMP, avant Velocity. Plafonds Java initiaux de 1 Gio, 9 Gio et 1 Gio respectivement. Les fichiers larry-heap.args règlent les deux Paper. Vérifier les journaux de chaque processus et les groupes proposés par CONFIGURER-LES-GROUPES.bat.
+2. Sur une installation de test, lire LISEZ-MOI.txt et vérifier les EULA. Démarrer Velocity une première fois avec configure.bat option 1 puis l’arrêter après génération. configure.bat option 2 appelle CONFIGURER-EDU-BEDROCK.ps1 pour préparer le pont et les clés.
+3. start.bat attend le Lobby, puis le SMP, avant Velocity. Plafonds Java initiaux de 1 Gio, 9 Gio et 1 Gio respectivement. Les fichiers larry-heap.args règlent les deux Paper. Vérifier les journaux de chaque processus et les groupes proposés par gestion.bat option 1.
 4. Tester Java, Bedrock puis Education jusqu’au SMP et après reconnexion. Pour Education, relever en privé l’identifiant annoncé par EduGeyser. Consigner édition, version, heure, étape atteinte et erreur anonymisée. Un ping Java ne valide pas ce parcours.
 5. Avant migration, arrêter proprement les écritures, copier les mondes, données des joueurs, comptes du Lobby, bases de données, permissions, configurations et clés. Conserver la sauvegarde hors du dépôt. Restaurer sur une copie isolée et comparer UUID, soldes, sanctions et spawn.
 6. Vérifier les chemins de MAJ-PLUGIN.ps1 avant usage. Tester le nouveau JAR sur la copie, redémarrer et refaire les contrôles. Si les données divergent, arrêter la copie et restaurer ensemble les anciens binaires et les données correspondantes.
 
-Le pack réseau génère neuf fichiers BAT, dont REDEMARRER.bat, REDEMARRER-LOBBY.bat et REDEMARRER-SMP.bat qui accompagnent REDEMARRER-SERVEUR.ps1. OUVRIR-PORTS-WINDOWS.bat modifie le pare-feu. Le pack autonome en génère quatre avec START-SERVER.bat comme entrée. La cible de quatre scripts pour le réseau reste à définir.
+Le pack réseau contient start.bat, restart.bat, configure.bat et gestion.bat. Voir le [guide des commandes](../README.md#administration-du-smp-2641).
 
 ## Fichiers
 
@@ -651,6 +651,14 @@ author: Larry SMP
 description: "Plugin Larry SMP: économie, clans, quêtes, hôtel des ventes, modération et anti-triche."
 softdepend: [floodgate, GrimAC, LuckPerms]
 commands:
+  holo:
+    description: Classement holographique des fortunes
+    permission: larpers.admin
+    usage: /holo creer | retirer | actualiser
+  fakeplayer:
+    description: Mannequins temporaires dans le monde et le TAB du SMP
+    permission: larpers.admin
+    usage: /fakeplayer ajouter <nom> | retirer <nom> | liste | vider
   smp:
     description: Rejoindre la file d’attente du SMP depuis le lobby
     usage: /smp

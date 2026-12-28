@@ -7,6 +7,14 @@ author: Larry SMP
 description: "Plugin Larry SMP: économie, clans, quêtes, hôtel des ventes, modération et anti-triche."
 softdepend: [floodgate, GrimAC, LuckPerms]
 commands:
+  holo:
+    description: Classement holographique des fortunes
+    permission: larpers.admin
+    usage: /holo creer | retirer | actualiser
+  fakeplayer:
+    description: Mannequins temporaires dans le monde et le TAB du SMP
+    permission: larpers.admin
+    usage: /fakeplayer ajouter <nom> | retirer <nom> | liste | vider
   smp:
     description: Rejoindre la file d’attente du SMP depuis le lobby
     usage: /smp

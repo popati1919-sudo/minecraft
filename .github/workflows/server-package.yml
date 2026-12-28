@@ -337,14 +337,14 @@ jobs:
           echo lp group admin permission set larpers.anticheat.alerts true
           echo lp group admin permission set grim.alerts true
           echo.
-          echo lp creategroup moderator
-          echo lp group moderator permission set larpers.staff true
-          echo lp group moderator permission set larpers.anticheat.mod true
-          echo lp group moderator permission set larpers.anticheat.use true
-          echo lp group moderator permission set larpers.anticheat.alerts true
-          echo lp group moderator permission set grim.alerts true
+          echo lp creategroup modo
+          echo lp group modo permission set larpers.staff true
+          echo lp group modo permission set larpers.anticheat.mod true
+          echo lp group modo permission set larpers.anticheat.use true
+          echo lp group modo permission set larpers.anticheat.alerts true
+          echo lp group modo permission set grim.alerts true
           echo.
-          echo lp user PSEUDO parent set moderator
+          echo lp user PSEUDO parent set modo
           echo lp user PSEUDO parent set admin
           echo Remplace PSEUDO par le vrai pseudo. Ne donne admin qu'aux personnes de confiance.
           pause
@@ -378,7 +378,7 @@ jobs:
           7. Lance OUVRIR-PORTS-WINDOWS.bat en administrateur; redirige aussi les ports sur le routeur.
           8. Configure les groupes avec CONFIGURER-LES-GROUPES.bat.
           9. Dashboard local: http://127.0.0.1:8765; jeton dans plugins/LarpersCoin/web-admin.yml.
-          10. Pour un accès public HTTPS, lance DEMARRER-DASHBOARD-HTTPS.bat et ouvre l'URL trycloudflare.com affichee.
+          10. Pour un accès public HTTPS, lance DEMARRER-DASHBOARD-HTTPS.ps1 et ouvre l'URL trycloudflare.com affichee.
           11. Le tunnel ne publie pas le port 8765; garde l'URL et le jeton secrets. La console du site execute les commandes avec les droits console.
           11. Tous les joueurs Java utilisent /register <motdepasse> puis /login <motdepasse>.
           12. Bedrock et Education passent par EduFloodgate et est exempté du mot de passe Larry.
@@ -416,7 +416,7 @@ jobs:
           done
 
       - name: Ajouter le lanceur HTTPS du dashboard
-        run: cp DEMARRER-DASHBOARD-HTTPS.bat DEMARRER-DASHBOARD-HTTPS.ps1 package/LarrySMP-Server-Ready/
+        run: cp DEMARRER-DASHBOARD-HTTPS.ps1 package/LarrySMP-Server-Ready/
 
       - name: Ajouter profil 16 Go et vérifier le package
         shell: bash
@@ -431,6 +431,7 @@ jobs:
 
       - name: Creer le ZIP du serveur
         run: |
+          test "$(find package -iname '*.bat' | wc -l)" -eq 4
           cd package
           zip -qr ../LarrySMP-Server-Ready.zip LarrySMP-Server-Ready
 

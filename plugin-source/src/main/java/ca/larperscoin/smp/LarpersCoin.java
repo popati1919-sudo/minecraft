@@ -132,6 +132,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         Bukkit.getWorlds().forEach(this::disablePlayerLocatorBar);
         getConfig().addDefault("economy.sale-tax-percent",5.0);
         new LarryModeration(this);
+        displays=new LarryDisplays(this);
         new RamCommand(this);
         travel=new LarryTravel(this);
         if(!getConfig().getBoolean("network.auth-only",false)&&getConfig().getBoolean("smp-spawn.enabled",true))smpSpawn=new LarrySmpSpawn(this);
@@ -265,6 +266,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     @Override
     public void onDisable() {
+        if(displays!=null)displays.shutdown();
         if(travel!=null)travel.shutdown();
         if (features != null) features.shutdown();
         if (antiCheat != null) antiCheat.shutdown();
@@ -559,6 +561,35 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     private void reply(CommandSender sender, String message) {
         sender.sendMessage(ChatColor.GOLD + "[Larry] " + ChatColor.RESET + message);
+    }
+
+    private LarryDisplays displays;
+    String fortuneBoard(){
+        StringBuilder result=new StringBuilder("§6§lTOP 10 §e• Larry Coins");
+        var section=data.getConfigurationSection("balances");
+        if(section==null)return result.append("\n§7Aucun solde").toString();
+        record Score(UUID id,double value){}
+        var top=new java.util.PriorityQueue<Score>(Comparator.comparingDouble(Score::value).thenComparing(Score::id));
+        for(String key:section.getKeys(false)){
+            try{
+                UUID id=UUID.fromString(key);
+                double value=balance(id);
+                if(value>0 && Double.isFinite(value)){
+                    top.add(new Score(id,value));
+                    if(top.size()>10)top.poll();
+                }
+            }catch(IllegalArgumentException ignored){}
+        }
+        if(top.isEmpty())result.append("\n§7Aucun solde");
+        var rows=new ArrayList<Score>();
+        while(!top.isEmpty())rows.add(top.remove());
+        int rank=1;
+        for(Score score:rows.reversed()){
+            String name=Bukkit.getOfflinePlayer(score.id()).getName();
+            if(name==null)name=score.id().toString().substring(0,8);
+            result.append("\n§e").append(rank++).append(". §f").append(name).append(" §a").append(format(score.value()));
+        }
+        return result.toString();
     }
 
     private String format(double amount) {
