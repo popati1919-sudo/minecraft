@@ -99,14 +99,20 @@ jobs:
           test -s "$ROOT/Lobby/plugins/PlaceholderAPI.jar"
           test -s "$ROOT/SMP/plugins/PlaceholderAPI.jar"
 
-          # ViaVersion + ViaBackwards 5.13.2 : compatibilite 26.4.1 (prise en charge confirmee).
-          # Installer sur Velocity et sur chaque backend Paper (Lobby + SMP).
-          for SERVER in Velocity Lobby SMP; do
+          # ViaVersion + ViaBackwards uniquement sur les backends Paper.
+          # Ne jamais installer ViaVersion sur Velocity avec GrimAC: GrimAC
+          # detecte les donnees proxy ViaVersion et deconnecte les joueurs.
+          for SERVER in Lobby SMP; do
             curl -fL "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.2/ViaVersion-5.13.2.jar" -o "$ROOT/$SERVER/plugins/ViaVersion.jar"
             curl -fL "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.2/ViaBackwards-5.13.2.jar" -o "$ROOT/$SERVER/plugins/ViaBackwards.jar"
             test -s "$ROOT/$SERVER/plugins/ViaVersion.jar"
             test -s "$ROOT/$SERVER/plugins/ViaBackwards.jar"
           done
+          rm -f "$ROOT/Velocity/plugins/ViaVersion.jar" "$ROOT/Velocity/plugins/ViaBackwards.jar"
+          if find "$ROOT/Velocity/plugins" -maxdepth 1 -type f \( -iname 'ViaVersion*.jar' -o -iname 'ViaBackwards*.jar' \) | grep -q .; then
+            echo '::error::ViaVersion/ViaBackwards ne doivent pas etre installes sur Velocity avec GrimAC.'
+            exit 1
+          fi
 
           # GrimAC sur le SMP uniquement; build compatible avec Paper 26.4.1.
           grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D')"
