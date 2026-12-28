@@ -2,7 +2,7 @@ name: Build Larry SMP
 
 on:
   push:
-    branches: [main, "migration/paper-26.4.1"]
+    branches: [main, "migration/paper-26.4.1", larry-corrections]
   pull_request:
     branches: [main]
   workflow_dispatch:
