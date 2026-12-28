@@ -88,8 +88,14 @@ jobs:
           test -s "$ROOT/Lobby/plugins/edufloodgate-paper.jar"
           test -s "$ROOT/SMP/plugins/edufloodgate-paper.jar"
 
-          papi_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/placeholderapi/version?game_versions=%5B%2226.4.1%22%5D&loaders=%5B%22paper%22%5D')"
-          papi_url="$(echo "$papi_meta" | jq -r '[.[] | .files[] | select(.primary == true) | .url][0] // empty')"
+          papi_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/placeholderapi/version?loaders=%5B%22paper%22%5D')"
+          candidate="$(echo "$papi_meta" | jq -ce '[.[] | select(.version_type == "release") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.game_versions | index("26.4.1") != null), (.game_versions | index("26.4") != null), .date_published]) | last')"
+          echo "papi $(echo "$candidate" | jq -r .version_number)" >> package/LarrySMP-Network/COMPATIBILITE.txt
+          if ! echo "$candidate" | jq -e '.game_versions | index("26.4.1") != null' >/dev/null; then
+            echo "::warning::papi à tester sur Paper 26.4.1"
+            echo "papi - compatibilité 26.4.1 non déclarée, test requis avant utilisation" >> package/LarrySMP-Network/COMPATIBILITE.txt
+          fi
+          papi_url="$(echo "$candidate" | jq -er '.files[] | select(.primary and (.filename | endswith(".jar"))) | .url')"
           test -n "$papi_url"
           curl -fL "$papi_url" -o "$ROOT/Lobby/plugins/PlaceholderAPI.jar"
           cp "$ROOT/Lobby/plugins/PlaceholderAPI.jar" "$ROOT/SMP/plugins/PlaceholderAPI.jar"
@@ -108,8 +114,14 @@ jobs:
           done
 
           # GrimAC sur le SMP uniquement; version publiée correspondant a Paper 26.4.1.
-          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?game_versions=%5B%2226.4.1%22%5D&loaders=%5B%22paper%22%5D')"
-          grim_url="$(echo "$grim_meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
+          grim_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/grimac/version?loaders=%5B%22paper%22%5D')"
+          candidate="$(echo "$grim_meta" | jq -ce '[.[] | select(.version_type == "release") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.game_versions | index("26.4.1") != null), (.game_versions | index("26.4") != null), .date_published]) | last')"
+          echo "grim $(echo "$candidate" | jq -r .version_number)" >> package/LarrySMP-Network/COMPATIBILITE.txt
+          if ! echo "$candidate" | jq -e '.game_versions | index("26.4.1") != null' >/dev/null; then
+            echo "::warning::grim à tester sur Paper 26.4.1"
+            echo "grim - compatibilité 26.4.1 non déclarée, test requis avant utilisation" >> package/LarrySMP-Network/COMPATIBILITE.txt
+          fi
+          grim_url="$(echo "$candidate" | jq -er '.files[] | select(.primary and (.filename | endswith(".jar"))) | .url')"
           test -n "$grim_url"
           curl -fL "$grim_url" -o "$ROOT/SMP/plugins/GrimAC.jar"
           test -s "$ROOT/SMP/plugins/GrimAC.jar"
@@ -597,13 +609,19 @@ jobs:
           - Le premier demarrage et les connexions reelles doivent etre testes sur ta machine.
           EOF
 
-      - name: Installer WorldEdit et WorldGuard compatibles Paper 26.4.1
+      - name: Installer WorldEdit et WorldGuard pour les essais sur Paper 26.4.1
         shell: bash
         run: |
           set -euo pipefail
           for project in worldedit worldguard; do
-            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?game_versions=%5B%2226.4.1%22%5D&loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
-            url="$(echo "$meta" | jq -r '[.[] | select(.version_type == "release") | .files[] | select(.primary == true) | .url][0] // empty')"
+            meta="$(curl --retry 3 -fsSL "https://api.modrinth.com/v2/project/$project/version?loaders=%5B%22paper%22%2C%22bukkit%22%2C%22spigot%22%5D")"
+            candidate="$(echo "$meta" | jq -ce '[.[] | select(.version_type == "release") | select(any(.files[]; .primary and (.filename | endswith(".jar"))))] | sort_by([(.game_versions | index("26.4.1") != null), (.game_versions | index("26.4") != null), .date_published]) | last')"
+            echo "$project $(echo "$candidate" | jq -r .version_number)" >> package/LarrySMP-Network/COMPATIBILITE.txt
+            if ! echo "$candidate" | jq -e '.game_versions | index("26.4.1") != null' >/dev/null; then
+              echo "::warning::$project à tester sur Paper 26.4.1"
+              echo "$project - compatibilité 26.4.1 non déclarée, test requis avant utilisation" >> package/LarrySMP-Network/COMPATIBILITE.txt
+            fi
+            url="$(echo "$candidate" | jq -er '.files[] | select(.primary and (.filename | endswith(".jar"))) | .url')"
             test -n "$url" || { echo "Aucune version compatible de $project"; exit 1; }
             curl --retry 3 -fL "$url" -o "package/LarrySMP-Network/SMP/plugins/$project.jar"
             unzip -tq "package/LarrySMP-Network/SMP/plugins/$project.jar"

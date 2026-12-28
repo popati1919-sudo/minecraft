@@ -24,6 +24,8 @@ Le pack réseau reçoit Java sur Velocity TCP 25565. Le proxy essaie d’abord L
 
 ## Plugins
 
+Pour PlaceholderAPI, GrimAC, WorldEdit et WorldGuard, le pack de test privilégie les versions publiées pour 26.4.1, puis 26.4, puis la dernière publication du chargeur sélectionné. Consulter COMPATIBILITE.txt avant tout essai. Une version sans prise en charge déclarée peut échouer au chargement.
+
 | Composant | Pack réseau | Version ou sélection et fonction |
 |---|---|---|
 | Velocity | Proxy | Build stable sélectionné à la génération, routage |
@@ -33,8 +35,8 @@ Le pack réseau reçoit Java sur Velocity TCP 25565. Le proxy essaie d’abord L
 | ViaVersion | Les trois | 5.13.2, adaptation des protocoles récents |
 | ViaBackwards | Les trois | 5.13.2, clients plus anciens |
 | LuckPerms | SMP | Téléchargement Bukkit dynamique, groupes et permissions |
-| PlaceholderAPI | Lobby et SMP | Sélection Modrinth pour Paper 26.4.1, variables |
-| GrimAC | SMP | Sélection Modrinth pour Paper 26.4.1, détections |
+| PlaceholderAPI | Lobby et SMP | Sélection Modrinth, variables |
+| GrimAC | SMP | Sélection Modrinth, détections |
 | WorldEdit | SMP | Sélection Modrinth, édition de terrain |
 | WorldGuard | SMP | Sélection Modrinth, règles de région |
 
