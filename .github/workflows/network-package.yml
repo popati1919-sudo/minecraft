@@ -108,6 +108,12 @@ jobs:
           curl -fL "$edufloodgate_velocity_url" -o "$ROOT/Velocity/plugins/edufloodgate-velocity.jar"
           test -s "$ROOT/Velocity/plugins/EduGeyser-Velocity.jar"
           test -s "$ROOT/Velocity/plugins/edufloodgate-velocity.jar"
+          classes="$(mktemp -d)"
+          javac -proc:none -cp "$ROOT/Velocity/velocity.jar" -d "$classes" plugin-source/tools/LarryEdition.java
+          echo '{"id":"larryedition","name":"LarryEdition","version":"1.0.12","main":"ca.larperscoin.bridge.LarryEdition","authors":["Larry SMP"],"dependencies":[{"id":"floodgate","optional":true}]}' > "$classes/velocity-plugin.json"
+          jar cf "$ROOT/Velocity/plugins/LarryEdition.jar" -C "$classes" .
+          unzip -p "$ROOT/Velocity/plugins/edufloodgate-velocity.jar" velocity-plugin.json | jq -r '.id'
+          javap -classpath "$ROOT/Velocity/plugins/edufloodgate-velocity.jar" org.geysermc.floodgate.api.player.FloodgatePlayer | grep isEducationPlayer
           for server in Lobby SMP; do test ! -e "$ROOT/$server/plugins/edufloodgate-paper.jar"; done
 
           papi_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/placeholderapi/version?game_versions=%5B%2226.4%22%5D&loaders=%5B%22paper%22%5D')"
@@ -506,6 +512,7 @@ jobs:
             echo "$(jq -er .downloads.velocity.sha256 build.json)  $project.jar" | sha256sum -c -
             cp "$project.jar" "$dest/plugins/$project-velocity.jar"
           done
+          cp "$root/Velocity/plugins/LarryEdition.jar" "$dest/plugins/"
           cp -r "$dest" test
           cd test
           openssl rand -hex 24 > forwarding.secret
@@ -543,6 +550,7 @@ jobs:
             sleep 1
           done
           tail -25 final.log
+          grep -i 'Loaded plugin larryedition' final.log
           kill -0 "$pid"
           grep -i ':4abc ' /proc/net/udp /proc/net/udp6
           test -s plugins/floodgate/key.pem
@@ -611,6 +619,7 @@ jobs:
           test "$(find "$work/textures" -name '*.png' | wc -l)" -eq 7
           cmp "$root/SMP/plugins/LarpersCoin.jar" "$root/Lobby/plugins/LarpersCoin.jar"
           cat > "$dst/Installation.txt" <<'GUIDE'
+          Copier LarryEdition.jar dans Velocity/plugins et BedrockProxy/plugins. Redemarrer les deux proxies.
           Serveurs arrêtés, sauvegarder les dossiers LarpersCoin avant la première mise à jour.
           Remplacer LarpersCoin.jar dans Lobby/plugins et SMP/plugins. Garder les fichiers de données.
           Depuis 1.0.10 : migration unique des prix x50, déjà effectuée si market.scale-v2 est actif.
@@ -634,6 +643,7 @@ jobs:
           GUIDE
           mkdir -p Update
           cp "$root/SMP/plugins/LarpersCoin.jar" "$dst/"* Update/
+          cp "$root/Velocity/plugins/LarryEdition.jar" Update/
       - name: Publier la mise a jour legere
         uses: actions/upload-artifact@v4
         with:

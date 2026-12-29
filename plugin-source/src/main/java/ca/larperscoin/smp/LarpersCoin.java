@@ -1032,34 +1032,29 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }
         cachedTags.keySet().retainAll(online);cachedHeaders.keySet().retainAll(online);
     }
-    /**
-     * Les joueurs dont le pseudo commence par "+" sont entièrement exemptés de GrimAC.
-     * Les autres joueurs Bedrock conservent seulement l'exemption de setback prévue.
-     */
-    @EventHandler(priority = org.bukkit.event.EventPriority.MONITOR)
-    public void onAnticheatJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        if (!Bukkit.getPluginManager().isPluginEnabled("GrimAC"))return;
-        if (player.getName().startsWith("+") && isFloodgatePlayer(player.getUniqueId())) {
-            applyGrimPermission(player, "grim.exempt", 0, true);
-        } else if (getConfig().getBoolean("anticheat.education-no-setback", true)) {
-            applyEducationNoSetback(player, 0);
+    // Only used for movement compatibility. No authentication or rank decisions.
+    static String proxyEdition(Player p) {
+        for(var property:p.getPlayerProfile().getProperties()){
+            if(!"larry_edition".equals(property.getName())) continue;
+            String value=property.getValue();
+            if(("education:"+p.getUniqueId()).equals(value))return "education";
+            if(("bedrock:"+p.getUniqueId()).equals(value))return "bedrock";
         }
+        return "java";
     }
 
-    private void applyEducationNoSetback(Player player, int attempt) {
-        if (!player.isOnline()) return;
-        UUID uuid = player.getUniqueId();
-        if (!isFloodgatePlayer(uuid)) {
-            if (attempt < 50) {
-                Bukkit.getScheduler().runTaskLater(this, () -> applyEducationNoSetback(player, attempt + 1), 2L);
-            } else {
-                getLogger().warning("EduFloodgate: joueur " + player.getName()
-                        + " non reconnu après 5 secondes; exemption Grim non appliquée.");
-            }
-            return;
+    @EventHandler(priority=org.bukkit.event.EventPriority.LOWEST)
+    public void onAnticheatJoin(PlayerJoinEvent event) {
+        Player player=event.getPlayer();
+        String edition=proxyEdition(player);
+        if(edition.equals("java"))return;
+        getLogger().info("Edition confirmée par Velocity : "+player.getName()+" = "+edition);
+        if(!Bukkit.getPluginManager().isPluginEnabled("GrimAC"))return;
+        if(edition.equals("education")){
+            applyGrimPermission(player,"grim.exempt",0,true);
+        }else if(getConfig().getBoolean("anticheat.education-no-setback",true)){
+            applyGrimPermission(player,"grim.nosetback",0,false);
         }
-        applyGrimPermission(player, "grim.nosetback", attempt, false);
     }
 
     private void applyGrimPermission(Player player, String permission, int attempt, boolean fullExemption) {
@@ -1079,6 +1074,10 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
             GrimAbstractAPI api = GrimAPIProvider.get();
             GrimUser grimUser = api.getGrimUser(player.getUniqueId());
             if (grimUser == null) {
+                if(fullExemption && player.hasPermission(permission)){
+                    getLogger().info("GrimAC : permission Education active pour "+player.getName()+", aucun suivi Grim.");
+                    return;
+                }
                 if (attempt < 50) {
                     Bukkit.getScheduler().runTaskLater(this,
                             () -> applyGrimPermission(player, permission, attempt + 1, fullExemption), 2L);
@@ -1091,7 +1090,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
             grimUser.updatePermissions();
             if (fullExemption) {
                 getLogger().info("GrimAC: exemption complète (grim.exempt) appliquée à "
-                        + player.getName() + " car son pseudo commence par +.");
+                        + player.getName() + " via EduFloodgate.");
             } else {
                 getLogger().info("GrimAC: permission grim.nosetback appliquée à " + player.getName()
                         + " (détections et alertes conservées).");
@@ -1099,21 +1098,6 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         } catch (Throwable ex) {
             getLogger().warning("Impossible d'appliquer " + permission + " à " + player.getName()
                     + ": " + ex.getClass().getSimpleName() + ": " + ex.getMessage());
-        }
-    }
-
-    private boolean isFloodgatePlayer(UUID uuid) {
-        org.bukkit.plugin.Plugin floodgate = Bukkit.getPluginManager().getPlugin("floodgate");
-        if (floodgate == null || !floodgate.isEnabled()) return false;
-        try {
-            Class<?> apiClass = Class.forName(
-                    "org.geysermc.floodgate.api.FloodgateApi", true, floodgate.getClass().getClassLoader());
-            Object api = apiClass.getMethod("getInstance").invoke(null);
-            Object result = apiClass.getMethod("isFloodgatePlayer", UUID.class).invoke(api, uuid);
-            return Boolean.TRUE.equals(result);
-        } catch (ReflectiveOperationException | LinkageError ex) {
-            getLogger().warning("API Floodgate inaccessible; exemption Grim non appliquée: " + ex.getMessage());
-            return false;
         }
     }
 

@@ -155,7 +155,7 @@ public final class LarpersAntiCheat implements Listener, CommandExecutor {
     }
 
     private boolean bypass(Player player) {
-        return player.getName().startsWith("+") || player.hasPermission("larpers.anticheat.bypass");
+        return LarpersCoin.proxyEdition(player).equals("education") || player.hasPermission("larpers.anticheat.bypass");
     }
 
     private boolean globallyEnabled() {
