@@ -2116,11 +2116,22 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return Math.max(.01,db.getDouble("shop.sell-prices."+key,SHOP_PRICES.getOrDefault(key,.05)));
     }
 
+    private Map<String,Double> farmCaps=Map.of();
+    private void refreshFarmCaps(){
+        Map<String,Double> seeds=new HashMap<>();
+        for(String key:SHOP.keySet()){
+            double cap=FarmPrices.rate(key);
+            MarketUnit unit=MARKET_UNITS.get(key);
+            if(unit!=null)cap=Math.min(cap,FarmPrices.rate(unit.key())*unit.quantity());
+            if(Double.isFinite(cap))seeds.put(key,Math.max(.01,cap));
+        }
+        farmCaps=FarmPrices.derived(seeds,recipeRules);
+    }
     private Map<String,Double> recipeSaleCaps=Map.of();
     private boolean recipePricingReady;
     private static final double MIN_SHOP_PRICE=MarketPolicy.MIN_PRICE;
     private boolean safeSale(String key){return MarketPolicy.safeSale(recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY));}
-    private double shopSellPrice(String key){return Math.max(MIN_SHOP_PRICE,Math.min(rawShopSellPrice(key),recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY)));}
+    private double shopSellPrice(String key){return Math.max(MIN_SHOP_PRICE,Math.min(Math.min(rawShopSellPrice(key),farmCaps.getOrDefault(key,Double.POSITIVE_INFINITY)),recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY)));}
     private double shopBuyPrice(String key) {
         MarketUnit unit=MARKET_UNITS.get(key);
         if(unit!=null) return Math.max(MIN_SHOP_PRICE,shopBuyPrice(unit.key())*unit.quantity());
@@ -2170,7 +2181,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 }
                 rules.add(new RecipeEconomy.Rule(output,result.getAmount(),inputs));
             }
-            recipeRules=List.copyOf(rules);recipeSaleCaps=RecipeEconomy.ceilings(purchase,recipeRules);recipePricingReady=true;
+            recipeRules=List.copyOf(rules);refreshFarmCaps();recipeSaleCaps=RecipeEconomy.ceilings(purchase,recipeRules);recipePricingReady=true;
             plugin.getLogger().fine("Marché anti-arbitrage : "+rules.size()+" recettes contrôlées, "+skipped+" recettes spéciales non modélisées.");
         }catch(RuntimeException ex){recipePricingReady=false;plugin.getLogger().severe("Boutique suspendue : contrôle des recettes impossible : "+ex.getMessage());}
     }

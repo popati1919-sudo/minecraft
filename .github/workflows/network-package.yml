@@ -56,6 +56,12 @@ jobs:
         working-directory: plugin-source
         run: gradle --no-daemon clean build
 
+      - name: Tester les plafonds de revente
+        working-directory: plugin-source
+        run: |
+          javac -cp build/classes/java/main -d build/farm-tests tools/FarmPricesTest.java
+          java -cp build/classes/java/main:build/farm-tests ca.larperscoin.smp.FarmPricesTest
+
       - name: Telecharger Paper, Velocity et plugins
         env:
           GH_TOKEN: ${{ github.token }}
@@ -607,7 +613,9 @@ jobs:
           cat > "$dst/Installation.txt" <<'GUIDE'
           Serveurs arrêtés, sauvegarder les dossiers LarpersCoin avant la première mise à jour.
           Remplacer LarpersCoin.jar dans Lobby/plugins et SMP/plugins. Garder les fichiers de données.
-          Les anciens prix achat et vente (même personnalisés) sont multipliés par 50 une seule fois.
+          Depuis 1.0.10 : migration unique des prix x50, déjà effectuée si market.scale-v2 est actif.
+          1.0.11 : plafonds de revente avant taxes pour les ressources de ferme et les recettes dérivées.
+          Les achats du shop et les ventes entre joueurs ne sont pas plafonnés par cette mise à jour.
           Les succès à venir donnent au moins 250 coins. Les soldes existants ne changent pas.
           TAB Java : OWNER, ADMIN, MOD, JOUEUR, puis BOT.
           Commandes en jeu, opérateur ou larpers.admin :
