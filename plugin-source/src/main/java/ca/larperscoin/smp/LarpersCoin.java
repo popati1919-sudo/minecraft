@@ -153,7 +153,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
             long remaining=Math.max(1L,lotteryEnd-System.currentTimeMillis());
             lotteryTimer=getServer().getScheduler().runTaskLater(this,()->finishLottery(true),Math.max(1L,remaining/50L));
         }
-        getServer().getScheduler().runTaskTimer(this,this::updatePlayerTags,40L,100L);
+        getServer().getScheduler().runTaskTimer(this,this::updatePlayerTags,1L,20L);
         getServer().getScheduler().runTaskLater(this, () -> {
             if(smpSpawn!=null)smpSpawn.initialize();
             if(voidLobby!=null)voidLobby.initialize();
@@ -1007,7 +1007,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private String rankPrefix(Player p) {
         if(p.hasPermission("group.owner"))return ChatColor.DARK_RED+"[OWNER] ";
         if(isLpcAdmin(p))return ChatColor.RED+"[ADMIN] ";
-        if(p.hasPermission("larpers.staff")||p.hasPermission("larpers.anticheat.mod"))return ChatColor.GREEN+"[MOD] ";
+        if(p.hasPermission("group.modo")||p.hasPermission("larpers.staff")||p.hasPermission("larpers.anticheat.mod"))return ChatColor.GREEN+"[MOD] ";
         return ChatColor.GRAY+"[JOUEUR] ";
     }
     private void updatePlayerTags() {
@@ -1019,9 +1019,13 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         Set<UUID> online=new java.util.HashSet<>();
         for(Player p:Bukkit.getOnlinePlayers()) {
             UUID id=p.getUniqueId();online.add(id);
+            int order=p.hasPermission("group.owner")?400:isLpcAdmin(p)?300:
+                (p.hasPermission("group.modo")||p.hasPermission("larpers.staff")||p.hasPermission("larpers.anticheat.mod"))?200:100;
+            if(p.getPlayerListOrder()!=order)p.setPlayerListOrder(order);
             String tag=rankPrefix(p)+ChatColor.WHITE+p.getName();if(!tag.equals(cachedTags.put(id,tag)))p.setPlayerListName(tag);
             String serverName=display.getString("server-display.name",getConfig().getString("server-display.name","Larry SMP"));
             String serverIp=display.getString("server-display.ip",getConfig().getString("server-display.ip","Non configurée"));
+            if(serverIp.isBlank()||serverIp.equalsIgnoreCase("Non configurée"))serverIp="play.larry-smp.ca";
             String status=lotteryActive()?ChatColor.LIGHT_PURPLE+"✦ LOTERIE • "+format(lotteryPot())+" Larry ✦":ChatColor.GRAY+"Bienvenue sur le SMP";
             String header=ChatColor.GOLD+serverName,footer=status+ChatColor.DARK_GRAY+" | "+ChatColor.YELLOW+"IP: "+serverIp+ChatColor.DARK_GRAY+" | "+ChatColor.GREEN+"Ping: "+p.getPing()+" ms";
             if(!(header+"\n"+footer).equals(cachedHeaders.put(id,header+"\n"+footer)))p.setPlayerListHeaderFooter(header,footer);

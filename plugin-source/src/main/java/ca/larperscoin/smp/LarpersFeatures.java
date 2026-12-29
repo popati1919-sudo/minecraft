@@ -46,6 +46,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private final LarpersCoin core;
     private final YamlConfiguration db;
     private final File file;
+    private final LarryDisplays displays;
     private final Set<UUID> frozen = new HashSet<>();
     private final Set<String> playerPlacedBlocks = new HashSet<>();
     private final Map<String, Inventory> clanChests = new HashMap<>();
@@ -98,7 +99,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private static final Set<Material> SHOP_BLOCKED=EnumSet.of(Material.ELYTRA,Material.NETHERITE_INGOT,Material.NETHERITE_BLOCK,Material.ANCIENT_DEBRIS,Material.BEACON);
     private static final Set<String> SHOP_BLOCKED_NAMES=Set.of("COMMAND_BLOCK","CHAIN_COMMAND_BLOCK","REPEATING_COMMAND_BLOCK","STRUCTURE_BLOCK","STRUCTURE_VOID","JIGSAW","BARRIER","BEDROCK","END_PORTAL_FRAME","SPAWNER","TRIAL_SPAWNER","VAULT","LIGHT","DEBUG_STICK","KNOWLEDGE_BOOK");
     private static final long MARKET_REFRESH_MILLIS=21600000L;
-    static {for(Material m:Material.values()){String n=m.name();if(!m.isItem()||m.isAir()||SHOP_BLOCKED.contains(m)||SHOP_BLOCKED_NAMES.contains(n)||n.contains("NETHERITE")||n.endsWith("_SPAWN_EGG"))continue;String k=n.toLowerCase(Locale.ROOT);SHOP.put(k,m);SHOP_PRICES.put(k,baseShopPrice(m));}}
+    static {for(Material m:Material.values()){String n=m.name();if(!m.isItem()||m.isAir()||SHOP_BLOCKED.contains(m)||SHOP_BLOCKED_NAMES.contains(n)||n.contains("NETHERITE")||n.endsWith("_SPAWN_EGG"))continue;String k=n.toLowerCase(Locale.ROOT);SHOP.put(k,m);SHOP_PRICES.put(k,baseShopPrice(m)*50.0);}}
     private static double baseShopPrice(Material m){String n=m.name();if(n.contains("DIAMOND"))return 2.50;if(n.contains("EMERALD"))return 1.80;if(n.contains("NETHER_STAR")||n.contains("DRAGON_EGG"))return 8;if(n.contains("TRIDENT")||n.contains("HEART_OF_THE_SEA")||n.contains("TOTEM"))return 2;if(n.contains("IRON_INGOT")||n.contains("IRON_NUGGET"))return .55;if(n.contains("GOLD_INGOT")||n.contains("GOLD_NUGGET"))return .45;if(n.contains("COPPER_INGOT"))return .18;if(n.contains("LAPIS"))return .12;if(n.contains("REDSTONE"))return .10;if(n.contains("COAL"))return .16;if(n.contains("OBSIDIAN"))return .25;if(n.contains("BREAD")||n.contains("COOKED"))return .18;if(n.contains("LOG")||n.contains("WOOD")||n.contains("PLANKS")||n.contains("STEM")||n.contains("HYPHAE"))return .08;if(n.contains("WHEAT")||n.contains("CARROT")||n.contains("POTATO")||n.contains("BEETROOT")||n.contains("PUMPKIN")||n.contains("MELON"))return .08;if(n.contains("STONE")||n.contains("COBBLESTONE")||n.contains("DEEPSLATE")||n.contains("TUFF")||n.contains("GRANITE")||n.contains("DIORITE")||n.contains("ANDESITE"))return .025;if(n.contains("DIRT")||n.contains("SAND")||n.contains("GRAVEL")||n.contains("CLAY")||n.contains("NETHERRACK"))return .015;if(n.contains("BOOK")||n.contains("POTION")||n.contains("ENCHANTED"))return .30;if(n.contains("SWORD")||n.contains("PICKAXE")||n.contains("AXE")||n.contains("HOE")||n.contains("SHOVEL")||n.contains("HELMET")||n.contains("CHESTPLATE")||n.contains("LEGGINGS")||n.contains("BOOTS"))return .35;return .05;}
 
     private final StaffWatch watch;
@@ -113,7 +114,19 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         file = new File(plugin.getDataFolder(), "features.yml");
         db=new YamlConfiguration();
         try{if(file.exists())db.load(file);}catch(Exception ex){throw new IllegalStateException("features.yml illisible",ex);}
+        displays=new LarryDisplays(core,db,this::save);
         auctionsReady=core.migrateAuctions(db.getConfigurationSection("ah"));
+        if(!db.getBoolean("market.scale-v2")){
+            for(String key:SHOP_PRICES.keySet()){
+                for(String section:List.of("shop.buy-prices.","shop.sell-prices.")){
+                    String path=section+key;
+                    if(db.isSet(path))db.set(path,Math.round(db.getDouble(path)*500000.0)/10000.0);
+                }
+                String hist="market.price-history."+key;
+                if(db.isSet(hist))db.set(hist,db.getDoubleList(hist).stream().map(v->v*50.0).toList());
+            }
+            db.set("market.scale-v2",true);
+        }
         for(var e:SHOP_PRICES.entrySet()){String k=e.getKey();if(!db.contains("shop.sell-prices."+k))db.set("shop.sell-prices."+k,e.getValue());if(!db.contains("shop.buy-prices."+k))db.set("shop.buy-prices."+k,Math.max(.02,e.getValue()*2.8));}
         initializePricingAccounting();
         if(!db.contains("market.inactivity-start"))db.set("market.inactivity-start",System.currentTimeMillis());
@@ -164,7 +177,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             db.set(path+".choices",choices);
         }
     }
-    public void shutdown() { tradeManager.shutdown(); watch.shutdown(); chatEvents.shutdown(); save(); }
+    public void shutdown() { displays.close(); tradeManager.shutdown(); watch.shutdown(); chatEvents.shutdown(); save(); }
     boolean recoverAuthenticated(Player p){return watch.recoverAuthenticated(p)&&tradeManager.recoverAuthenticated(p);}
     private boolean saveClanChange(Player p,String snapshot){
         if(save())return true;
@@ -416,6 +429,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         inv.setItem(30,item(Material.COMPASS,"Adresse du serveur","IP actuelle: "+serverDisplay("ip","Non configurée"),"Clique puis saisis: IP nom"));
         inv.setItem(32,item(Material.SHIELD,"Anti-triche","/ac status"));
         inv.setItem(38,item(Material.CHEST,"Organiser la boutique","Déplacer les articles par clic"));
+        inv.setItem(42,item(Material.PLAYER_HEAD,"Bots","/admin bot add <nom>","Clique pour voir la liste"));
+        inv.setItem(43,item(Material.OAK_SIGN,"Hologrammes","/admin holo add <nom> <texte>","Sépare les lignes avec |"));
         inv.setItem(40,item(Material.NAME_TAG,"Grades des joueurs","Ouvrir /rank"));
         inv.setItem(34,item(Material.SUNFLOWER,"Actualiser le menu"));
         inv.setItem(49,item(Material.BARRIER,"Fermer"));
@@ -734,6 +749,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return true;
         }
         if(!sender.isOp() && !sender.hasPermission("larpers.admin")) {msg(sender,"Sous-commande réservée aux administrateurs.");return true;}
+        if(args[0].equalsIgnoreCase("bot")||args[0].equalsIgnoreCase("holo"))return displays.command(sender,args);
         if(args[0].equalsIgnoreCase("journalmodo")) return showVisits(sender,args);
         if(args[0].equalsIgnoreCase("reset")) {
             if(!sender.isOp()&&!sender.hasPermission("larpers.admin")){msg(sender,"Cette action est réservée aux administrateurs.");return true;}
@@ -1206,7 +1222,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     private record AchievementTier(String key,String name,String stat,long goal,double baseReward,Material icon) {
         double reward() {
-            return baseReward * 10;
+            return Math.max(250,baseReward * 10);
         }
     }
     private static final List<Integer> GENERAL_REWARDS=List.of(10,25,100,250,400,600,800,1000);
@@ -2591,6 +2607,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 case 21 -> {p.closeInventory();msg(p,"Économie: /eco give|take|set <joueur> <montant>.");}
                 case 23 -> {p.closeInventory();p.performCommand("lottery");}
                 case 25 -> {p.closeInventory();p.performCommand("top");}
+                case 42,43 -> {p.closeInventory(); displays.command(p,new String[]{slot==42?"bot":"holo","list"});}
                 case 28 -> openPlayerSelector(p,"op/deop");
                 case 30 -> {
                     if(!core.isLpcAdmin(p)){msg(p,"Seul un administrateur peut modifier l'adresse.");return;}
@@ -3046,14 +3063,16 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             }
             case "admin" -> {
                 if(admin){
-                    if(n==1)choices=List.of("help","journalmodo","market","reset","ip","event");
+                    if(n==1)choices=List.of("bot","holo","help","journalmodo","market","reset","ip","event");
                     else if(n==2)switch(first){
+                        case "bot","holo" -> choices=List.of("add","list","move","remove");
                         case "market" -> choices=List.of("increase","edit","move");
                         case "event" -> choices=List.of("list","start","stop","status");
                         case "reset" -> {var names=new ArrayList<>(tabPlayers(s,false));for(OfflinePlayer offline:Bukkit.getOfflinePlayers())if(offline.getName()!=null)names.add(offline.getName());choices=names;}
                         case "ip" -> choices=List.of(plugin.getConfig().getString("server-display.ip","larry-smp.ca"));
                         case "journalmodo" -> choices=List.of("1","2","3","4","5");
                     }
+                    else if(n==3&&Set.of("bot","holo").contains(first)&&Set.of("move","remove").contains(second))choices=displays.ids(first);
                     else if(n==3&&first.equals("ip")){String name=plugin.getConfig().getString("server-display.name","Larry SMP");choices=List.of(name.split(" ")[0]);}
                     else if(n==3&&first.equals("market")){
                         if(second.equals("increase"))choices=List.of("0","0.5","1","2","5","10","100");
