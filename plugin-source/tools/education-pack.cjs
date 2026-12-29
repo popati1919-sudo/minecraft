@@ -15,7 +15,7 @@ function png(path,w,h,draw){
  const data=z.deflateSync(raw);assert.deepEqual(z.inflateSync(data),raw);
  write(path+'.png',Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',Buffer.concat([u(w),u(h),Buffer.from([8,6,0,0,0])])),chunk('IDAT',data),chunk('IEND',Buffer.alloc(0))]));
 }
-const manifest={format_version:2,header:{name:'Larry SMP • Givre',description:'Education — remplace aussi les stalactites, améthystes, zombies et boules de neige ordinaires.',uuid:'a0b43081-1e7a-49dd-8107-a7aa857105fd',version:[1,1,0],min_engine_version:[1,20,0]},modules:[{type:'resources',uuid:'c6b4021c-05c1-463e-9f29-6acb173f9da1',version:[1,1,0]}]};
+const manifest={format_version:2,header:{name:'Larry SMP • Givre',description:'Education — remplace aussi les stalactites, améthystes, zombies et boules de neige ordinaires.',uuid:'a0b43081-1e7a-49dd-8107-a7aa857105fd',version:[1,2,0],min_engine_version:[1,20,0]},modules:[{type:'resources',uuid:'c6b4021c-05c1-463e-9f29-6acb173f9da1',version:[1,2,0]}]};
 write('manifest.json',JSON.stringify(manifest,null,2));
 const ice=[0x345289,0x527fc1,0x76aae2,0x98d6ff,0xc8ecff,0xf6ffff];
 function cluster(height){return pixel=>{
@@ -32,7 +32,9 @@ png('textures/items/amethyst_shard',16,16,cluster(15));
 // Glacons suspendus. Les largeurs se raccordent aux limites de chaque bloc.
 const facets=[0x344e85,0x506cac,0x6689cb,0x86aaf0,0xa6cafe,0xc4e5ff,0xeaf9ff,0xffffff];
 for(const [part,top,bottom] of [['base',23,14],['middle',14,14],['frustum',14,9],['tip',9,1],['merge',9,5]]){
- png('textures/blocks/pointed_dripstone_down_'+part,32,32,p=>{
+ for(const direction of ['down','up']){
+ png('textures/blocks/pointed_dripstone_'+direction+'_'+part,32,32,put=>{
+  const p=(x,y,color)=>put(x,direction==='down'?y:31-y,color);
   for(let y=0;y<32;y++){
    let t=y/31, w=Math.round(top*(1-t)+bottom*t);
    if(part==='base') w+=Math.round(4*(1-t)**6);
@@ -53,6 +55,7 @@ for(const [part,top,bottom] of [['base',23,14],['middle',14,14],['frustum',14,9]
     if(y<len-3||dx===0)p(x+dx,y,facets[y>=len-3?6:dx<0?4:2]);
   }
  });
+ }
 }
 // Un disque avec contour transparent en main et un sprite orienté vers la caméra en vol.
 const orb=p=>{
@@ -68,20 +71,24 @@ const orb=p=>{
  }
 };
 png('textures/items/snowball',32,32,orb);
-png('textures/entity/larry_givre',32,32,orb);
-const desc={identifier:'minecraft:snowball',materials:{default:'entity_alphatest'},
- textures:{default:'textures/entity/larry_givre'},geometry:{default:'geometry.item_sprite'},
- render_controllers:['controller.render.item_sprite'],animations:{face:'animation.actor.billboard'},scripts:{animate:['face']}};
-write('entity/snowball.entity.json',JSON.stringify({format_version:'1.10.0','minecraft:client_entity':{description:desc}},null,2));
-png('textures/entity/zombie/zombie',64,64,p=>{
- const skin=[0x2f666d,0x346f76,0x38757a,0x438087],frost=[0xbbe1e6,0xd4f2f1,0xf2ffff];
+// Keep the native projectile renderer. Both hands and flight use the item atlas.
+write('textures/item_texture.json',JSON.stringify({resource_pack_name:'larry_givre',texture_name:'atlas.items',texture_data:{snowball:{textures:'textures/items/snowball'}}}));
+const terrain={};
+for(const part of ['base','middle','frustum','tip','merge']){
+ terrain['pointed_dripstone_'+part]={textures:['down','up'].map(d=>'textures/blocks/pointed_dripstone_'+d+'_'+part)};
+}
+write('textures/terrain_texture.json',JSON.stringify({resource_pack_name:'larry_givre',texture_name:'atlas.terrain',texture_data:terrain}));
+// Native zombie UV layout. Keep the optional hat transparent.
+png('textures/entity/zombie/zombie',64,32,p=>{
+ const skin=[0x325659,0x395f60,0x3f6969,0x487373],frost=[0x9ec6d0,0xc1dce0,0xe1f2f1];
  for(let y=0;y<32;y++)for(let x=0;x<64;x++){
    if(y<16&&x>=32)continue;
    const k=(x*17+y*13+x*y*7)%43;
-   const cold=y<16?y<=8+k%3||y===15&&k%3===0:y<=19+k%4||y>=30-k%2;
+   const cold=y<16 ? y<8 || y===8&&k%5===0 || y>=14+k%2
+      : y<20+k%3 || y>=29+k%3;
    p(x,y,cold?frost[k%3]:skin[k%4]);
  }
- for(const x of [9,10,13,14])p(x,11,0x0d2840);
- p(9,11,0x97f5ff);p(14,11,0x97f5ff);
- for(let x=10;x<14;x++)p(x,14,0x163b4d);
+ for(const x of [9,10,13,14])p(x,11,0x102433);
+ p(8,11,0x8fc5cf);p(15,11,0x8fc5cf);
+ for(let x=10;x<14;x++)p(x,13,0x223f44);
 });
