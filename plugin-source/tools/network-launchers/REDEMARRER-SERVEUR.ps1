@@ -16,7 +16,7 @@ if ($Server -eq 'Velocity') {
     $jar = Join-Path $serverDir 'paper.jar'
     $port = if ($Server -eq 'Lobby') { 25566 } else { 25567 }
     $eula = Join-Path $serverDir 'eula.txt'
-    if (-not (Test-Path -LiteralPath $eula -PathType Leaf) -or -not (Select-String -LiteralPath $eula -Pattern '^[ \t]*eula=true[ \t]*$' -Quiet)) {
+    if (-not (Test-Path -LiteralPath $eula -PathType Leaf) -or -not (Select-String -LiteralPath $eula -Encoding UTF8 -Pattern '^[ \t]*eula[ \t]*=[ \t]*true[ \t]*$' -CaseSensitive -Quiet)) {
         throw "EULA absente ou non acceptee pour $Server : $eula"
     }
     $javaArguments = "-Dlarpers.server=$Server -Xms512M @larry-heap.args -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UseStringDeduplication -jar paper.jar --nogui"
