@@ -6,7 +6,7 @@ title Larry SMP - Demarrage du reseau
 call :check_java
 if errorlevel 1 goto failed
 
-for %%F in ("Bedrock\Geyser-Standalone.jar" "Bedrock\config.yml" "Velocity\velocity.jar" "Lobby\paper.jar" "SMP\paper.jar" "Velocity\plugins\EduGeyser-Velocity.jar" "Velocity\plugins\edufloodgate-velocity.jar" "VERIFIER-PORTS-RESEAU.ps1") do (
+for %%F in ("BedrockProxy\velocity.jar" "BedrockProxy\plugins\geyser-velocity.jar" "BedrockProxy\plugins\floodgate-velocity.jar" "BedrockProxy\velocity.toml" "BedrockProxy\plugins\Geyser-Velocity\config.yml" "Velocity\velocity.jar" "Lobby\paper.jar" "SMP\paper.jar" "Velocity\plugins\EduGeyser-Velocity.jar" "Velocity\plugins\edufloodgate-velocity.jar" "VERIFIER-PORTS-RESEAU.ps1") do (
   if not exist "%%~F" (
     echo Fichier requis manquant : %%~F
     echo Reextrais le ZIP complet LarrySMP-Network.
@@ -14,7 +14,7 @@ for %%F in ("Bedrock\Geyser-Standalone.jar" "Bedrock\config.yml" "Velocity\veloc
   )
 )
 
-for %%F in ("Bedrock\key.pem" "Velocity\plugins\Geyser-Velocity\config.yml" "Velocity\plugins\floodgate\config.yml" "Velocity\plugins\floodgate\key.pem") do (
+for %%F in ("BedrockProxy\forwarding.secret" "Velocity\plugins\Geyser-Velocity\config.yml" "Velocity\plugins\floodgate\config.yml" "Velocity\plugins\floodgate\key.pem") do (
   if not exist "%%~F" (
     echo Configuration Education manquante : %%~F
     echo Lance configure.bat, option 1, arrete Velocity, puis option 2.
@@ -69,10 +69,12 @@ if errorlevel 1 (
   echo Education absente sur 19133. Relance configure.bat option 2 apres arret.
   goto failed
 )
-start "Larry Bedrock" /D "%~dp0Bedrock" cmd.exe /k "title Larry Bedrock & java -Xms128M -Xmx768M -jar Geyser-Standalone.jar --nogui"
+start "Larry Bedrock" /D "%~dp0BedrockProxy" cmd.exe /k "title Larry Bedrock & java -Dlarpers.server=BedrockProxy -Xms256M -Xmx1G -jar velocity.jar"
+call :wait_tcp 25568 120
+if errorlevel 1 goto failed
 call :wait_udp 19132 120
 if errorlevel 1 (
-  echo Geyser Standalone n ecoute pas sur UDP 19132. Consulte la console Bedrock.
+  echo BedrockProxy n ecoute pas sur UDP 19132. Consulte la console Bedrock.
   goto failed
 )
 

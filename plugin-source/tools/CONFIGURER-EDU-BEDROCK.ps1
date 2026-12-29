@@ -51,7 +51,7 @@ if ($javaProcesses.Count -gt 0) {
     $running = $javaProcesses | ForEach-Object { "PID $($_.ProcessId): $($_.CommandLine)" }
     throw "Arrete Velocity, Lobby et SMP avant la configuration. Processus detectes : $($running -join ' | ')"
 }
-foreach ($port in @(25565, 25566, 25567, 19132, 19133)) {
+foreach ($port in @(25565, 25566, 25567, 25568, 19132, 19133)) {
     if (@(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).Count -gt 0) {
         throw "Le port TCP $port est encore utilise. Arrete les serveurs avant de continuer."
     }
@@ -115,9 +115,9 @@ $authSection = if ($geyserBody -match '(?m)^java[ \t]*:') { 'java' } else { 'rem
 if ($nextGeyser -match '(?m)^[ \t]+clone-remote-port:') {
     $nextGeyser = Set-YamlScalar -Body $nextGeyser -Section 'bedrock' -Key 'clone-remote-port' -Value 'false'
 }
-$bed = Join-Path $root 'Bedrock'
-foreach ($file in 'Geyser-Standalone.jar','config.yml') {
-    if (-not (Test-Path -LiteralPath (Join-Path $bed $file) -PathType Leaf)) { throw "Copie le dossier Bedrock du nouveau ZIP : $file absent." }
+$bed = Join-Path $root 'BedrockProxy'
+foreach ($file in 'velocity.jar','velocity.toml','plugins/geyser-velocity.jar','plugins/floodgate-velocity.jar','plugins/Geyser-Velocity/config.yml') {
+    if (-not (Test-Path -LiteralPath (Join-Path $bed $file) -PathType Leaf)) { throw "Copie le dossier BedrockProxy du nouveau ZIP : $file absent." }
 }
 $nextGeyser = Set-YamlScalar -Body $nextGeyser -Section $authSection -Key 'auth-type' -Value 'floodgate'
 # EduFloodgate v2.2.5-edu.13 supports this root-level proxy option.
@@ -147,10 +147,12 @@ function Write-ConfigAtomically {
     finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
 }
 try {
-    $bedKey = Join-Path $bed 'key.pem'
-    if (Test-Path -LiteralPath $bedKey) { Copy-Item -LiteralPath $bedKey -Destination (Join-Path $backup 'bedrock-key.pem') }
-    Copy-Item -LiteralPath $keyPath -Destination $bedKey -Force
-    if ((Get-FileHash -LiteralPath $keyPath).Hash -ne (Get-FileHash -LiteralPath $bedKey).Hash) { throw 'Cle Bedrock incorrecte.' }
+    $forward = Join-Path $root 'Velocity/forwarding.secret'
+    $destSecret = Join-Path $bed 'forwarding.secret'
+    if ([string]::IsNullOrWhiteSpace([IO.File]::ReadAllText($forward))) { throw 'Secret Velocity vide.' }
+    if (Test-Path -LiteralPath $destSecret) { Copy-Item -LiteralPath $destSecret -Destination (Join-Path $backup 'bedrock-forwarding.secret') }
+    Copy-Item -LiteralPath $forward -Destination $destSecret -Force
+    if ((Get-FileHash -LiteralPath $forward).Hash -ne (Get-FileHash -LiteralPath $destSecret).Hash) { throw 'Secret forwarding different.' }
     if ($geyserBody -cne $nextGeyser) { Write-ConfigAtomically -Path $geyserPath -Body $nextGeyser }
     if ($floodgateBody -cne $nextFloodgate) { Write-ConfigAtomically -Path $floodgatePath -Body $nextFloodgate }
     foreach ($target in $targets) {
@@ -168,4 +170,4 @@ Write-Host 'Bedrock 19132 et Education 19133 via Floodgate.'
 Write-Host 'EduFloodgate : send-floodgate-data: false (une seule entree).'
 Write-Host 'EduFloodgate actif sur Velocity uniquement.'
 Write-Host "Sauvegarde : $backup"
-Write-Host 'Redemarre Lobby, SMP et Velocity. La connexion Education doit encore etre testee en jeu.'
+Write-Host 'Relance start.bat pour les quatre consoles. La connexion Education doit encore etre testee en jeu.'

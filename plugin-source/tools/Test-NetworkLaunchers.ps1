@@ -16,7 +16,7 @@ if ($configure -notmatch '(?i)-Reseau\s+"%~dp0\."') {
     throw 'configure.bat doit passer explicitement le chemin du reseau au configurateur Education.'
 }
 $start = [IO.File]::ReadAllText((Join-Path $sourceDirectory 'start.bat'))
-foreach ($token in @('25566','25567','25565','19132','19133','Geyser-Standalone.jar','VERIFIER-PORTS-RESEAU.ps1')) {
+foreach ($token in @('25566','25567','25565','19132','19133','25568','BedrockProxy','floodgate-velocity.jar','geyser-velocity.jar','VERIFIER-PORTS-RESEAU.ps1')) {
     if ($start -notmatch [regex]::Escape($token)) { throw "start.bat ne verifie pas $token." }
 }
 $restart = [IO.File]::ReadAllText((Join-Path $sourceDirectory 'restart.bat'))
