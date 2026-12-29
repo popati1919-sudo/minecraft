@@ -36,3 +36,20 @@ Write-Host 'PASS: chemins relatifs au dossier du reseau (espaces pris en charge)
 Write-Host 'PASS: configure.bat transmet un chemin explicite au configurateur Education'
 Write-Host 'PASS: start.bat valide tous les ports et les trois serveurs'
 Write-Host 'PASS: restart.bat et son script gerent Velocity, Lobby et SMP'
+$probe = [regex]::Match($start, 'Select-String -LiteralPath ''%%S\\eula\.txt'' [^"]+? -Quiet')
+if (-not $probe.Success) { throw 'Controle EULA introuvable.' }
+$path = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString() + ' (2).txt')
+try {
+    $pattern = [regex]::Match($probe.Value, "-Pattern '([^']+)'").Groups[1].Value
+    if (-not ([IO.File]::ReadAllText($restartScript)).Contains($pattern)) { throw 'Controles EULA differents.' }
+    foreach ($bom in @($true,$false)) {
+        foreach ($nl in @("`n","`r`n",'')) {
+            foreach ($line in @('eula=true',' eula = true ','#eula=true','eula=false','eula=trueX')) {
+                [IO.File]::WriteAllText($path, $line + $nl, [Text.UTF8Encoding]::new($bom))
+                $ok = Select-String -LiteralPath $path -Encoding UTF8 -Pattern $pattern -CaseSensitive -Quiet
+                if ($ok -ne ($line -in @('eula=true',' eula = true '))) { throw "EULA test failed: $line" }
+            }
+        }
+    }
+    Write-Host 'PASS: EULA LF, CRLF, EOF, BOM and negative cases'
+} finally { Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue }
