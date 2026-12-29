@@ -6,7 +6,7 @@ title Larry SMP - Demarrage du reseau
 call :check_java
 if errorlevel 1 goto failed
 
-for %%F in ("Velocity\velocity.jar" "Lobby\paper.jar" "SMP\paper.jar" "Velocity\plugins\EduGeyser-Velocity.jar" "Velocity\plugins\edufloodgate-velocity.jar" "Lobby\plugins\edufloodgate-paper.jar" "SMP\plugins\edufloodgate-paper.jar" "VERIFIER-PORTS-RESEAU.ps1") do (
+for %%F in ("Velocity\velocity.jar" "Lobby\paper.jar" "SMP\paper.jar" "Velocity\plugins\EduGeyser-Velocity.jar" "Velocity\plugins\edufloodgate-velocity.jar" "VERIFIER-PORTS-RESEAU.ps1") do (
   if not exist "%%~F" (
     echo Fichier requis manquant : %%~F
     echo Reextrais le ZIP complet LarrySMP-Network.
@@ -14,7 +14,7 @@ for %%F in ("Velocity\velocity.jar" "Lobby\paper.jar" "SMP\paper.jar" "Velocity\
   )
 )
 
-for %%F in ("Velocity\plugins\Geyser-Velocity\config.yml" "Velocity\plugins\floodgate\config.yml" "Velocity\plugins\floodgate\key.pem" "Lobby\plugins\floodgate\key.pem" "SMP\plugins\floodgate\key.pem") do (
+for %%F in ("Velocity\plugins\Geyser-Velocity\config.yml" "Velocity\plugins\floodgate\config.yml" "Velocity\plugins\floodgate\key.pem") do (
   if not exist "%%~F" (
     echo Configuration Education manquante : %%~F
     echo Lance configure.bat, option 1, arrete Velocity, puis option 2.
@@ -23,6 +23,10 @@ for %%F in ("Velocity\plugins\Geyser-Velocity\config.yml" "Velocity\plugins\floo
 )
 
 for %%S in (Lobby SMP) do (
+  if exist "%%S\plugins\edufloodgate-paper.jar" (
+    echo Lance configure.bat option 2 pour sauvegarder et retirer EduFloodgate Paper incompatible.
+    goto failed
+  )
   if not exist "%%S\eula.txt" (
     echo EULA absente pour %%S.
     goto failed
