@@ -592,6 +592,47 @@ jobs:
           test -s package/LarrySMP-Network/configure.bat
           test -s package/LarrySMP-Network/gestion.bat
 
+      - name: Construire le pack Education optionnel et la mise a jour du plugin
+        run: |
+          set -euo pipefail
+          root="$PWD/package/LarrySMP-Network"
+          dst="$root/Options-Education"
+          mkdir -p "$dst"
+          script="$PWD/plugin-source/tools/education-pack.cjs"
+          work="$(mktemp -d)"
+          (cd "$work" && node "$script" && zip -q -r "$dst/Larry-Givre.mcpack" manifest.json textures)
+          unzip -tq "$dst/Larry-Givre.mcpack"
+          test "$(find "$work/textures" -name '*.png' | wc -l)" -eq 7
+          cmp "$root/SMP/plugins/LarpersCoin.jar" "$root/Lobby/plugins/LarpersCoin.jar"
+          cat > "$dst/Installation.txt" <<'GUIDE'
+          Serveurs arrêtés, sauvegarder les dossiers LarpersCoin avant la première mise à jour.
+          Remplacer LarpersCoin.jar dans Lobby/plugins et SMP/plugins. Garder les fichiers de données.
+          Les anciens prix achat et vente (même personnalisés) sont multipliés par 50 une seule fois.
+          Les succès à venir donnent au moins 250 coins. Les soldes existants ne changent pas.
+          TAB Java : OWNER, ADMIN, MOD, JOUEUR, puis BOT.
+          Commandes en jeu, opérateur ou larpers.admin :
+          /admin bot add Milo
+          /admin holo add accueil &bBienvenue | &fLarry SMP
+          /admin bot list
+          /admin bot move Milo
+          /admin bot remove Milo
+          Les mêmes commandes list, move et remove existent pour holo.
+          Les bots sont des mannequins décoratifs, sans compte, IA ni économie.
+          Pack facultatif pour les joueurs Education : importer Larry-Givre.mcpack et activer dans les ressources globales si disponibles.
+          Pour le proposer depuis le proxy Education, copier le pack dans Velocity/plugins/Geyser-Velocity/packs et relancer Velocity.
+          Retirer le fichier du dossier packs puis relancer pour revenir aux textures normales.
+          Effet global dans ce pack : les vrais zombies adultes, cristaux et éclats d'améthyste et boules de neige changent aussi.
+          Il ne crée aucun nouveau bloc ni comportement et ne modifie pas les inventaires.
+          GUIDE
+          mkdir -p Update
+          cp "$root/SMP/plugins/LarpersCoin.jar" "$dst/"* Update/
+      - name: Publier la mise a jour legere
+        uses: actions/upload-artifact@v4
+        with:
+          name: Larry-MAJ
+          path: Update/
+          if-no-files-found: error
+
       - name: Publier le ZIP
         id: upload
         uses: actions/upload-artifact@v4
