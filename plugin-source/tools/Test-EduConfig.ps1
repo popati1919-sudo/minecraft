@@ -20,25 +20,25 @@ function New-Fixture {
 function Assert-Configured {
     param([string]$Root)
     $flood = [IO.File]::ReadAllText("$Root/Velocity/plugins/floodgate/config.yml")
-    if ([regex]::Matches($flood, '(?m)^send-floodgate-data:[ \t]*true\r?$').Count -ne 1) { throw "Floodgate option incorrecte dans $Root." }
+    if ([regex]::Matches($flood, '(?m)^send-floodgate-data:[ \t]*false\r?$').Count -ne 1) { throw "Floodgate option incorrecte dans $Root." }
     if ([regex]::Matches($flood, '(?m)^send-floodgate-data:').Count -ne 1) { throw "Cle Floodgate dupliquee dans $Root." }
     $geyser = [IO.File]::ReadAllText("$Root/Velocity/plugins/Geyser-Velocity/config.yml")
     if ($geyser -cnotmatch '(?m)^  bedrock:\r?\n    port: 19134\r?$') { throw 'Nested bedrock modified.' }
     if ([regex]::Matches($geyser, '(?m)^  port:[ \t]*19132\r?$').Count -ne 1) { throw "Port Geyser incorrect dans $Root." }
     if ($geyser -notmatch '(?m)^  auth-type:[ \t]*floodgate\r?$') { throw "Auth-type Geyser incorrect dans $Root." }
-    $sourceHash = (Get-FileHash "$Root/Velocity/plugins/floodgate/key.pem" -Algorithm SHA256).Hash
     foreach ($server in 'Lobby','SMP') {
-        $backendKey = "$Root/$server/plugins/floodgate/key.pem"
-        if (-not (Test-Path -LiteralPath $backendKey)) { throw "Cle absente sur $server." }
-        if ((Get-FileHash $backendKey -Algorithm SHA256).Hash -ne $sourceHash) { throw "Cle differente sur $server." }
+        if (Test-Path -LiteralPath "$Root/$server/plugins/edufloodgate-paper.jar") { throw 'Legacy jar still active.' }
+        if (Test-Path -LiteralPath "$Root/$server/plugins/floodgate/key.pem") { throw 'Unexpected backend key copy.' }
     }
 }
 
 $fallbackRoots = @()
 try {
-    $duplicateFlood = @('send-floodgate-data: false',"username-prefix: '.'",'send-floodgate-data: false') -join [Environment]::NewLine
+    $duplicateFlood = @('send-floodgate-data: true',"username-prefix: '.'",'send-floodgate-data: false') -join [Environment]::NewLine
     New-Fixture -Root $fixture -FloodgateConfig $duplicateFlood
+    foreach ($server in 'Lobby','SMP') { [IO.File]::WriteAllText("$fixture/$server/plugins/edufloodgate-paper.jar", 'legacy') }
     & $source -Reseau $fixture
+    if (@(Get-ChildItem -LiteralPath "$fixture/Sauvegardes" -Recurse -Filter '*-edufloodgate-paper.jar').Count -ne 2) { throw 'Missing backups.' }
     Assert-Configured -Root $fixture
     $sourceHash = (Get-FileHash "$fixture/Velocity/plugins/floodgate/key.pem" -Algorithm SHA256).Hash
 
@@ -49,7 +49,7 @@ try {
     foreach ($eol in @("`r`n", "`n")) {
         $caseRoot = $fixture + '-eol-' + $eol.Length
         $fallbackRoots += $caseRoot
-        $body = @('key-file-name: key.pem','metrics:','  enabled: true','config-version: 4','send-floodgate-data: true','') -join $eol
+        $body = @('key-file-name: key.pem','metrics:','  enabled: true','config-version: 4','send-floodgate-data: false','') -join $eol
         New-Fixture -Root $caseRoot -FloodgateConfig $body
         & $source -Reseau $caseRoot
         Assert-Configured -Root $caseRoot
@@ -83,7 +83,7 @@ try {
     Write-Host 'PASS: duplicate Floodgate keys normalized'
     Write-Host 'PASS: missing send-floodgate-data added'
     Write-Host 'PASS: Geyser port/auth-type configured'
-    Write-Host 'PASS: key hashes match on Velocity, Lobby and SMP'
+    Write-Host 'PASS: proxy-only mode and legacy Paper JAR backups'
     Write-Host 'PASS: repeated execution is idempotent'
     Write-Host 'PASS: default and empty network paths work with spaces'
 }
