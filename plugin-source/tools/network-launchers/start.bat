@@ -27,9 +27,9 @@ for %%S in (Lobby SMP) do (
     echo EULA absente pour %%S.
     goto failed
   )
-  findstr /i /r /c:"^[ ]*eula=true[ ]*$" "%%S\eula.txt" >nul
+  powershell -NoProfile -NonInteractive -Command "$ErrorActionPreference='Stop'; if (-not (Select-String -LiteralPath '%%S\eula.txt' -Encoding UTF8 -Pattern '^[ \t]*eula[ \t]*=[ \t]*true[ \t]*$' -CaseSensitive -Quiet)) { exit 1 }"
   if errorlevel 1 (
-    echo Lis et accepte la EULA dans %%S\eula.txt avant le demarrage.
+    echo EULA non valide ou illisible : "%~dp0%%S\eula.txt". Verifie la ligne eula=true.
     goto failed
   )
 )
