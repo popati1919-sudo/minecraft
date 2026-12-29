@@ -10,7 +10,10 @@ function New-Fixture {
     foreach ($folder in @("$Root/Velocity/plugins/Geyser-Velocity","$Root/Velocity/plugins/floodgate","$Root/Lobby/plugins/floodgate","$Root/SMP/plugins/floodgate")) {
         [IO.Directory]::CreateDirectory($folder) | Out-Null
     }
-    $geyserLines = @('bedrock:','  port: 19132','  port: 19133','remote:','  auth-type: online','advanced:','  bedrock:','    port: 19134')
+    [IO.Directory]::CreateDirectory("$Root/Bedrock") | Out-Null
+    [IO.File]::WriteAllText("$Root/Bedrock/Geyser-Standalone.jar", 'fixture')
+    [IO.File]::WriteAllText("$Root/Bedrock/config.yml", 'fixture')
+    $geyserLines = @('bedrock:','  port: 19132','  port: 19130','java:','  auth-type: online','advanced:','  bedrock:','    port: 19134')
     [IO.File]::WriteAllText("$Root/Velocity/plugins/Geyser-Velocity/config.yml", ($geyserLines -join [Environment]::NewLine))
     # Aucun saut de ligne final : couvre le cas qui a casse l'ancien configurateur.
     [IO.File]::WriteAllText("$Root/Velocity/plugins/floodgate/config.yml", $FloodgateConfig)
@@ -22,9 +25,10 @@ function Assert-Configured {
     $flood = [IO.File]::ReadAllText("$Root/Velocity/plugins/floodgate/config.yml")
     if ([regex]::Matches($flood, '(?m)^send-floodgate-data:[ \t]*false\r?$').Count -ne 1) { throw "Floodgate option incorrecte dans $Root." }
     if ([regex]::Matches($flood, '(?m)^send-floodgate-data:').Count -ne 1) { throw "Cle Floodgate dupliquee dans $Root." }
+    if ([IO.File]::ReadAllText("$Root/Bedrock/key.pem") -ne 'private-test-key') { throw 'Bedrock key mismatch' }
     $geyser = [IO.File]::ReadAllText("$Root/Velocity/plugins/Geyser-Velocity/config.yml")
     if ($geyser -cnotmatch '(?m)^  bedrock:\r?\n    port: 19134\r?$') { throw 'Nested bedrock modified.' }
-    if ([regex]::Matches($geyser, '(?m)^  port:[ \t]*19132\r?$').Count -ne 1) { throw "Port Geyser incorrect dans $Root." }
+    if ([regex]::Matches($geyser, '(?m)^  port:[ \t]*19133\r?$').Count -ne 1) { throw "Port Geyser incorrect dans $Root." }
     if ($geyser -notmatch '(?m)^  auth-type:[ \t]*floodgate\r?$') { throw "Auth-type Geyser incorrect dans $Root." }
     foreach ($server in 'Lobby','SMP') {
         if (Test-Path -LiteralPath "$Root/$server/plugins/edufloodgate-paper.jar") { throw 'Legacy jar still active.' }
@@ -80,6 +84,7 @@ try {
     & $emptyScript -Reseau ''
     Assert-Configured -Root $fixtureEmpty
 
+    Write-Host 'PASS: Education 19133 and Standalone key'
     Write-Host 'PASS: duplicate Floodgate keys normalized'
     Write-Host 'PASS: missing send-floodgate-data added'
     Write-Host 'PASS: Geyser port/auth-type configured'

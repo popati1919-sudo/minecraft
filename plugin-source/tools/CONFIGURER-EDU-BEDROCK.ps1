@@ -45,19 +45,19 @@ if ((Get-Item -LiteralPath $keyPath).Length -eq 0) { throw "La cle privee Floodg
 # Ne jamais modifier les fichiers pendant que Velocity ou Paper est actif.
 $javaProcesses = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop | Where-Object {
     $_.Name -match '^javaw?\.exe$' -and $_.CommandLine -and
-    $_.CommandLine -match '(?i)(velocity\.jar|paper\.jar|com\.velocitypowered\.proxy\.Velocity|io\.papermc\.paperclip\.Main)'
+    $_.CommandLine -match '(?i)(Geyser-Standalone\.jar|velocity\.jar|paper\.jar|com\.velocitypowered\.proxy\.Velocity|io\.papermc\.paperclip\.Main)'
 })
 if ($javaProcesses.Count -gt 0) {
     $running = $javaProcesses | ForEach-Object { "PID $($_.ProcessId): $($_.CommandLine)" }
     throw "Arrete Velocity, Lobby et SMP avant la configuration. Processus detectes : $($running -join ' | ')"
 }
-foreach ($port in @(25565, 25566, 25567, 19132)) {
+foreach ($port in @(25565, 25566, 25567, 19132, 19133)) {
     if (@(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue).Count -gt 0) {
         throw "Le port TCP $port est encore utilise. Arrete les serveurs avant de continuer."
     }
 }
-if (@(Get-NetUDPEndpoint -LocalPort 19132 -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw 'Le port UDP 19132 est encore utilise. Arrete Velocity avant de continuer.'
+if (@(Get-NetUDPEndpoint -LocalPort 19132,19133 -ErrorAction SilentlyContinue).Count -gt 0) {
+    throw 'Le port UDP 19132 ou 19133 est encore utilise. Arrete Velocity avant de continuer.'
 }
 
 function Set-YamlScalar {
@@ -110,8 +110,16 @@ function Set-YamlScalar {
 
 $geyserBody = [IO.File]::ReadAllText($geyserPath).TrimStart([char]0xFEFF)
 $floodgateBody = [IO.File]::ReadAllText($floodgatePath).TrimStart([char]0xFEFF)
-$nextGeyser = Set-YamlScalar -Body $geyserBody -Section 'bedrock' -Key 'port' -Value '19132'
-$nextGeyser = Set-YamlScalar -Body $nextGeyser -Section 'remote' -Key 'auth-type' -Value 'floodgate'
+$nextGeyser = Set-YamlScalar -Body $geyserBody -Section 'bedrock' -Key 'port' -Value '19133'
+$authSection = if ($geyserBody -match '(?m)^java[ \t]*:') { 'java' } else { 'remote' }
+if ($nextGeyser -match '(?m)^[ \t]+clone-remote-port:') {
+    $nextGeyser = Set-YamlScalar -Body $nextGeyser -Section 'bedrock' -Key 'clone-remote-port' -Value 'false'
+}
+$bed = Join-Path $root 'Bedrock'
+foreach ($file in 'Geyser-Standalone.jar','config.yml') {
+    if (-not (Test-Path -LiteralPath (Join-Path $bed $file) -PathType Leaf)) { throw "Copie le dossier Bedrock du nouveau ZIP : $file absent." }
+}
+$nextGeyser = Set-YamlScalar -Body $nextGeyser -Section $authSection -Key 'auth-type' -Value 'floodgate'
 # EduFloodgate v2.2.5-edu.13 supports this root-level proxy option.
 # Replace root-level entries directly; do not rely on line splitting for files without a final newline.
 $nextFloodgate = [regex]::Replace($floodgateBody, '(?m)^send-floodgate-data[ \t]*:[^\r\n]*(?:\r?\n|$)', '')
@@ -139,6 +147,10 @@ function Write-ConfigAtomically {
     finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force } }
 }
 try {
+    $bedKey = Join-Path $bed 'key.pem'
+    if (Test-Path -LiteralPath $bedKey) { Copy-Item -LiteralPath $bedKey -Destination (Join-Path $backup 'bedrock-key.pem') }
+    Copy-Item -LiteralPath $keyPath -Destination $bedKey -Force
+    if ((Get-FileHash -LiteralPath $keyPath).Hash -ne (Get-FileHash -LiteralPath $bedKey).Hash) { throw 'Cle Bedrock incorrecte.' }
     if ($geyserBody -cne $nextGeyser) { Write-ConfigAtomically -Path $geyserPath -Body $nextGeyser }
     if ($floodgateBody -cne $nextFloodgate) { Write-ConfigAtomically -Path $floodgatePath -Body $nextFloodgate }
     foreach ($target in $targets) {
@@ -152,7 +164,7 @@ try {
 }
 catch { Write-Warning "Configuration interrompue. Les fichiers precedents sont sauvegardes dans : $backup"; throw }
 Write-Host 'Configuration Geyser/EduFloodgate terminee.'
-Write-Host 'Bedrock : UDP 19132 ; remote.auth-type : floodgate.'
+Write-Host 'Bedrock 19132 et Education 19133 via Floodgate.'
 Write-Host 'EduFloodgate : send-floodgate-data: false (une seule entree).'
 Write-Host 'EduFloodgate actif sur Velocity uniquement.'
 Write-Host "Sauvegarde : $backup"

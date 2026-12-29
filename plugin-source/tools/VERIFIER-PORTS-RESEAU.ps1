@@ -3,8 +3,10 @@ $checks = @(
     @{ Protocol='TCP'; Port=25565; Name='Velocity Java public' },
     @{ Protocol='TCP'; Port=25566; Name='Lobby backend local' },
     @{ Protocol='TCP'; Port=25567; Name='SMP backend local' },
-    @{ Protocol='TCP'; Port=19132; Name='Bedrock/Education TCP' },
-    @{ Protocol='UDP'; Port=19132; Name='Bedrock/Education UDP' }
+    @{ Protocol='TCP'; Port=19132; Name='Bedrock TCP' },
+    @{ Protocol='UDP'; Port=19132; Name='Bedrock UDP' },
+    @{ Protocol='TCP'; Port=19133; Name='Education TCP' },
+    @{ Protocol='UDP'; Port=19133; Name='Education UDP' }
 )
 $busy = @()
 foreach ($check in $checks) {
@@ -30,6 +32,6 @@ if ($busy.Count -gt 0) {
     Write-Host 'Arrete proprement l instance correspondante depuis sa console avant de relancer.'
     exit 1
 }
-Write-Host 'Ports libres : TCP 25565, 25566, 25567, 19132 et UDP 19132.'
+Write-Host 'Ports libres : TCP 25565, 25566, 25567, 19132, 19133 et UDP 19132, 19133.'
 Write-Host 'Les ports 25566 et 25567 doivent rester locaux; ne les redirige jamais sur le routeur.'
 exit 0

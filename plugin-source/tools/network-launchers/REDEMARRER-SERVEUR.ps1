@@ -57,8 +57,8 @@ $tcpBusy = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Si
 if ($tcpBusy.Count -gt 0) {
     throw "Le port TCP $port est encore utilise. Aucun nouveau processus $Server ne sera lance."
 }
-if ($Server -eq 'Velocity' -and @(Get-NetUDPEndpoint -LocalPort 19132 -ErrorAction SilentlyContinue).Count -gt 0) {
-    throw 'Le port UDP 19132 est encore utilise. Verifie l ancienne instance Velocity/Geyser.'
+if ($Server -eq 'Velocity' -and @(Get-NetUDPEndpoint -LocalPort 19133 -ErrorAction SilentlyContinue).Count -gt 0) {
+    throw 'Le port UDP 19133 est encore utilise. Verifie l ancienne instance Velocity/Geyser.'
 }
 
 $commandShell = if ($env:ComSpec) { $env:ComSpec } else { 'cmd.exe' }
@@ -66,7 +66,7 @@ $command = "title Larry $Server & java $javaArguments"
 Start-Process -FilePath $commandShell -WorkingDirectory $serverDir -ArgumentList @('/k', $command)
 Write-Host "$Server redemarre dans une nouvelle console."
 if ($Server -eq 'Velocity') {
-    Write-Host 'Velocity expose Java TCP 25565 et Geyser/EduGeyser UDP 19132.'
+    Write-Host 'Velocity expose Java TCP 25565 et EduGeyser UDP 19133.'
 } else {
     Write-Host "Le backend $Server reste prive sur 127.0.0.1:$port."
 }

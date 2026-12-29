@@ -6,7 +6,7 @@ title Larry SMP - Demarrage du reseau
 call :check_java
 if errorlevel 1 goto failed
 
-for %%F in ("Velocity\velocity.jar" "Lobby\paper.jar" "SMP\paper.jar" "Velocity\plugins\EduGeyser-Velocity.jar" "Velocity\plugins\edufloodgate-velocity.jar" "VERIFIER-PORTS-RESEAU.ps1") do (
+for %%F in ("Bedrock\Geyser-Standalone.jar" "Bedrock\config.yml" "Velocity\velocity.jar" "Lobby\paper.jar" "SMP\paper.jar" "Velocity\plugins\EduGeyser-Velocity.jar" "Velocity\plugins\edufloodgate-velocity.jar" "VERIFIER-PORTS-RESEAU.ps1") do (
   if not exist "%%~F" (
     echo Fichier requis manquant : %%~F
     echo Reextrais le ZIP complet LarrySMP-Network.
@@ -14,7 +14,7 @@ for %%F in ("Velocity\velocity.jar" "Lobby\paper.jar" "SMP\paper.jar" "Velocity\
   )
 )
 
-for %%F in ("Velocity\plugins\Geyser-Velocity\config.yml" "Velocity\plugins\floodgate\config.yml" "Velocity\plugins\floodgate\key.pem") do (
+for %%F in ("Bedrock\key.pem" "Velocity\plugins\Geyser-Velocity\config.yml" "Velocity\plugins\floodgate\config.yml" "Velocity\plugins\floodgate\key.pem") do (
   if not exist "%%~F" (
     echo Configuration Education manquante : %%~F
     echo Lance configure.bat, option 1, arrete Velocity, puis option 2.
@@ -64,16 +64,23 @@ if errorlevel 1 (
   echo Velocity ne repond pas sur TCP 25565. Consulte sa console.
   goto failed
 )
+call :wait_udp 19133 120
+if errorlevel 1 (
+  echo Education absente sur 19133. Relance configure.bat option 2 apres arret.
+  goto failed
+)
+start "Larry Bedrock" /D "%~dp0Bedrock" cmd.exe /k "title Larry Bedrock & java -Xms128M -Xmx768M -jar Geyser-Standalone.jar --nogui"
 call :wait_udp 19132 120
 if errorlevel 1 (
-  echo Geyser/EduGeyser n ecoute pas sur UDP 19132. Consulte la console Velocity.
+  echo Geyser Standalone n ecoute pas sur UDP 19132. Consulte la console Bedrock.
   goto failed
 )
 
 echo.
 echo Reseau demarre.
 echo Java : TCP 25565
-echo Bedrock et Education : TCP + UDP 19132
+echo Bedrock : TCP + UDP 19132
+echo Education : TCP + UDP 19133
 echo Lobby/SMP : accessibles uniquement sur 127.0.0.1 (25566/25567).
 pause
 exit /b 0

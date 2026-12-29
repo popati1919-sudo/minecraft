@@ -201,6 +201,40 @@ jobs:
           
           EOF
 
+      - name: Installer Geyser Standalone officiel pour Bedrock
+        run: |
+          set -euo pipefail
+          dest="$PWD/package/LarrySMP-Network/Bedrock"
+          mkdir -p "$dest"
+          cd "$(mktemp -d)"
+          api=https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest
+          curl -fsSL --retry 3 "$api" -o build.json
+          jq -e '.downloads.standalone.sha256' build.json
+          url="https://download.geysermc.org/v2/projects/geyser/versions/$(jq -r .version build.json)/builds/$(jq -r .build build.json)/downloads/standalone"
+          curl -fsSL --retry 3 "$url" -o Geyser-Standalone.jar
+          echo "$(jq -r .downloads.standalone.sha256 build.json)  Geyser-Standalone.jar" | sha256sum -c -
+          cp Geyser-Standalone.jar "$dest/"
+          java -Xmx768M -jar Geyser-Standalone.jar --nogui >startup.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..90}; do
+            if grep -q '^config-version:' config.yml 2>/dev/null && grep -q '^java:' config.yml; then break; fi
+            kill -0 "$pid" || break
+            sleep 1
+          done
+          grep -q '^java:' config.yml || { tail -40 startup.log; exit 1; }
+          grep -E '^config-version: [0-9]+' config.yml > "$dest/config.yml"
+          cat >> "$dest/config.yml" <<'YAML'
+          bedrock:
+            address: 0.0.0.0
+            port: 19132
+            clone-remote-port: false
+          java:
+            address: 127.0.0.1
+            port: 25565
+            auth-type: floodgate
+          YAML
+          test ! -e "$dest/key.pem"
       - name: Configurer Velocity, lobby et SMP
         shell: bash
         run: |
@@ -431,7 +465,7 @@ jobs:
           =============================
           Contenu:
           - Un seul proxy Velocity principal: port public Java TCP 25565
-          - EduGeyser/EduFloodgate sont installes sur CE proxy; Bedrock utilise UDP 19132 (et TCP 19132 si active par la configuration)
+          - Education sur Velocity avec EduGeyser TCP+UDP 19133, Bedrock via Geyser Standalone TCP+UDP 19132.
           - Le dossier Bedrock-Velocity secondaire n'est pas utilise et ne doit pas etre demarre: il provoquerait un conflit sur 19132
           - Lobby Paper separe: 127.0.0.1:25566 (authentification /register et /login + boussole pour rejoindre le SMP)
           - SMP Paper separe: 127.0.0.1:25567 (plugin LarpersCoin + LuckPerms)
@@ -459,9 +493,9 @@ jobs:
           3. Ne lance PAS le vieux dossier Bedrock-Velocity. Un seul proxy existe dans cette architecture.
           4. Lancer configure.bat (option 1) une seule fois; attendre la generation des fichiers, puis arreter Velocity avec CTRL+C.
           5. Lancer configure.bat (option 2) pour configurer Floodgate sur Velocity uniquement.
-          5. Verifier que les ports TCP et UDP 19132 sont accessibles; Education: identifiant de connexion imprime par EduGeyser au demarrage.
+          5. Verifier que les ports TCP et UDP 19132 et 19133 sont accessibles; Education: identifiant de connexion imprime par EduGeyser au demarrage.
           6. Lancer start.bat: il demarre Lobby, SMP, puis Velocity.
-          7. Lancer gestion.bat en administrateur; rediriger TCP 25565 et TCP+UDP 19132 sur le routeur.
+          7. Lancer gestion.bat en administrateur; rediriger TCP 25565 et TCP+UDP 19132 et 19133 sur le routeur. Arreter aussi Geyser Standalone avant toute reconfiguration.
           8. Les ports 25566 et 25567 restent locaux: ne pas les exposer sur Internet.
           9. Execute gestion.bat et attribue les groupes depuis la console SMP.
           10. Dans Velocity, le lobby est le serveur d'arrivee; ajoute ensuite un NPC/portail/menu pour envoyer les joueurs au SMP.
