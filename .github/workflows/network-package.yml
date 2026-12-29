@@ -98,17 +98,11 @@ jobs:
           curl -fL "$edugeyser_url" -o "$ROOT/Velocity/plugins/EduGeyser-Velocity.jar"
           edufloodgate_meta="$(curl --retry 3 -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/EduGeyser/EduFloodgate/releases/tags/v2.2.5-edu.13)"
           edufloodgate_velocity_url="$(echo "$edufloodgate_meta" | jq -r '.assets[] | select(.name == "edufloodgate-velocity.jar") | .browser_download_url' | head -n 1)"
-          edufloodgate_paper_url="$(echo "$edufloodgate_meta" | jq -r '.assets[] | select(.name == "edufloodgate-spigot.jar") | .browser_download_url' | head -n 1)"
           test -n "$edufloodgate_velocity_url"
-          test -n "$edufloodgate_paper_url"
           curl -fL "$edufloodgate_velocity_url" -o "$ROOT/Velocity/plugins/edufloodgate-velocity.jar"
-          # EduFloodgate remplace Floodgate sur les deux backends Paper.
-          curl -fL "$edufloodgate_paper_url" -o "$ROOT/Lobby/plugins/edufloodgate-paper.jar"
-          curl -fL "$edufloodgate_paper_url" -o "$ROOT/SMP/plugins/edufloodgate-paper.jar"
           test -s "$ROOT/Velocity/plugins/EduGeyser-Velocity.jar"
           test -s "$ROOT/Velocity/plugins/edufloodgate-velocity.jar"
-          test -s "$ROOT/Lobby/plugins/edufloodgate-paper.jar"
-          test -s "$ROOT/SMP/plugins/edufloodgate-paper.jar"
+          for server in Lobby SMP; do test ! -e "$ROOT/$server/plugins/edufloodgate-paper.jar"; done
 
           papi_meta="$(curl -fsSL 'https://api.modrinth.com/v2/project/placeholderapi/version?game_versions=%5B%2226.4%22%5D&loaders=%5B%22paper%22%5D')"
           papi_url="$(echo "$papi_meta" | jq -r '[.[] | .files[] | select(.primary == true) | .url][0] // empty')"
@@ -441,11 +435,11 @@ jobs:
           - Le dossier Bedrock-Velocity secondaire n'est pas utilise et ne doit pas etre demarre: il provoquerait un conflit sur 19132
           - Lobby Paper separe: 127.0.0.1:25566 (authentification /register et /login + boussole pour rejoindre le SMP)
           - SMP Paper separe: 127.0.0.1:25567 (plugin LarpersCoin + LuckPerms)
-          - EduGeyser + EduFloodgate sur Velocity, EduFloodgate sur Lobby et SMP
+          - EduGeyser + EduFloodgate sur Velocity uniquement. API Floodgate indisponible sur Paper.
           - Authentification des joueurs geree par LarpersCoin; Floodgate identifie les joueurs Bedrock
           - Apres authentification, le joueur reste dans le Lobby et utilise la boussole pour rejoindre le SMP
           - Le SMP fait confiance au proxy prive; ne jamais exposer ses ports backend. Aucune boussole de transfert n'est donnee dans le SMP
-          - EduGeyser doit etre configure avec auth-type: floodgate; les joueurs Bedrock Floodgate sont exemptes de /register et /login. Avant authentification, seul le deplacement est bloque: la camera reste libre
+          - EduGeyser doit etre configure avec auth-type: floodgate; les exemptions via API Paper sont indisponibles.
           - Backend Paper lie a Velocity avec forwarding moderne et secret prive
 
           MISE A JOUR D UN RESEAU EXISTANT:
@@ -464,7 +458,7 @@ jobs:
           2. Lire https://aka.ms/MinecraftEULA et accepter l'EULA dans Lobby/eula.txt et SMP/eula.txt.
           3. Ne lance PAS le vieux dossier Bedrock-Velocity. Un seul proxy existe dans cette architecture.
           4. Lancer configure.bat (option 1) une seule fois; attendre la generation des fichiers, puis arreter Velocity avec CTRL+C.
-          5. Lancer configure.bat (option 2) (ou configure.bat (option 2)): partage de la cle et activation des donnees Floodgate vers les backends.
+          5. Lancer configure.bat (option 2) pour configurer Floodgate sur Velocity uniquement.
           5. Verifier que les ports TCP et UDP 19132 sont accessibles; Education: identifiant de connexion imprime par EduGeyser au demarrage.
           6. Lancer start.bat: il demarre Lobby, SMP, puis Velocity.
           7. Lancer gestion.bat en administrateur; rediriger TCP 25565 et TCP+UDP 19132 sur le routeur.
@@ -474,7 +468,7 @@ jobs:
 
           IMPORTANT:
           - Garde le forwarding moderne et le secret prive identiques sur les deux Paper. Le mode online-mode du proxy et celui de proxies.velocity.online-mode dans Paper doivent rester false pour ce mode mixte.
-          - Bedrock et Education passent par EduGeyser auth-type floodgate + NetherNet; la meme cle Floodgate doit etre partagee avec les deux backends.
+          - Bedrock et Education passent par EduGeyser auth-type floodgate + NetherNet; send-floodgate-data reste desactive.
           - La reconnexion IP est pratique mais moins sure: plusieurs personnes partageant la meme IP ne doivent pas partager le meme pseudo/compte.
           - Ne change pas online-mode du proxy et ne rends jamais les ports backend publics.
           - GrimAC est configure pour alerter et journaliser uniquement: aucun kick/ban automatique.
