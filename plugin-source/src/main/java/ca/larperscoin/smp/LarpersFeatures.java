@@ -3157,7 +3157,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                         case "market" -> choices=List.of("increase","edit","move");
                         case "event" -> choices=List.of("list","start","stop","status");
                         case "reset" -> {var names=new ArrayList<>(tabPlayers(s,false));for(OfflinePlayer offline:Bukkit.getOfflinePlayers())if(offline.getName()!=null)names.add(offline.getName());choices=names;}
-                        case "ip" -> choices=List.of(plugin.getConfig().getString("server-display.ip","larry-smp.ca"));
+                        case "ip" -> choices=List.of("play.larry-smp.ca","play.larry-smp.ca:25565");
                         case "journalmodo" -> choices=List.of("1","2","3","4","5");
                     }
                     else if(n==3&&first.equals("bot")&&Set.of("mode","inv").contains(second))choices=displays.ids("bot");
@@ -3168,7 +3168,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     else if(n==5&&first.equals("holo")&&second.equals("top"))choices=List.of("1","3","5","10");
                     else if(n>=4&&first.equals("holo")&&second.equals("add"))choices=List.of("&6Bienvenue","&bLarry","&fSMP","|");
                     else if(n==3&&Set.of("bot","holo").contains(first)&&Set.of("move","remove").contains(second))choices=displays.ids(first);
-                    else if(n==3&&first.equals("ip")){String name=plugin.getConfig().getString("server-display.name","Larry SMP");choices=List.of(name.split(" ")[0]);}
+                    else if(n>=3&&first.equals("ip")){
+                        String[] words=plugin.getConfig().getString("server-display.name","Larry SMP").trim().split(" +");
+                        if(n-3<words.length)choices=List.of(words[n-3]);
+                    }
                     else if(n==3&&first.equals("market")){
                         if(second.equals("increase"))choices=List.of("0","0.5","1","2","5","10","100");
                         else if(second.equals("move"))choices=SHOP.keySet();

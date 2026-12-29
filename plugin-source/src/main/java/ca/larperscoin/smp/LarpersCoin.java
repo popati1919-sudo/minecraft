@@ -920,7 +920,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }.runTaskTimer(this,10L,10L);
     }
     private boolean available(Player v,InvseeHolder h){
-        if(!authenticatedPlayer(v)||!isStaff(v)||v.isDead())return false;
+        if(!authenticatedPlayer(v)||!isStaff(v)||v.isDead()||features.watching(v))return false;
         if(h.bot!=null)return isLpcAdmin(v)&&h.targetId.equals(features.displays.botUuid(h.bot));
         Player t=Bukkit.getPlayer(h.targetId);
         return t!=null&&t!=v&&authenticatedPlayer(t)&&!t.isDead()&&v.canSee(t)&&!features.watching(t);
@@ -982,7 +982,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         boolean denied=event.isCancelled();event.setCancelled(true);
         if(denied||!(event.getWhoClicked() instanceof Player v)||!editable(v)||!available(v,h))return;
         if(event.getClick()==org.bukkit.event.inventory.ClickType.RIGHT){h.selected=-1;h.expected=null;refreshInspect(v,top,h);return;}
-        if(event.getClick()!=org.bukkit.event.inventory.ClickType.LEFT||!event.getCursor().getType().isAir())return;
+        if(event.getClick()!=org.bukkit.event.inventory.ClickType.LEFT||(event.getCursor()!=null&&!event.getCursor().getType().isAir()))return;
         int raw=event.getRawSlot();if(raw<0||raw>=event.getView().countSlots())return;
         int slot=raw<54?inspectSlot(raw):41+event.getView().convertSlot(raw);
         if(slot<0||slot>76)return;

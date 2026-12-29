@@ -641,7 +641,21 @@ jobs:
           /admin bot move Milo
           /admin bot remove Milo
           Les mêmes commandes list, move et remove existent pour holo.
-          Les bots sont des mannequins décoratifs, sans compte, IA ni économie.
+          1.0.13 — Panneau Joueurs du dashboard : bots séparés, mode, vie, position et inventaire.
+          Les bots sont des mannequins simulés sans compte ni économie. En survie ou aventure ils subissent
+          des dégâts et reviennent à leur point de départ à zéro PV. En créatif ils sont invulnérables.
+          Spectateur les rend invisibles. Leur équipement suit les cases du sac. Vider le sac avant suppression.
+          /admin bot mode Milo creative
+          /admin bot inv Milo
+          /invsee Milo : ouvrir un bot ou un joueur connecté. Si les noms coïncident, utiliser /admin bot inv.
+          Clic gauche sur une pile puis sur une destination vide pour déplacer ou occupée pour échanger.
+          Clic droit pour annuler. Les modérateurs consultent uniquement. Sortir du mode surveillance pour modifier.
+          /admin holo top riches argent 5
+          /admin holo top banques clans 10
+          /admin holo top chasses primes 3
+          Les classements sont actualisés toutes les 30 secondes quand la zone est chargée.
+          /clan quests : 3 à 8 choix parmi 12 missions. Le premier objectif atteint donne 2 points par semaine.
+          /helps joueur | economie | quetes | clan | modo | admin. Utiliser TAB après chaque argument.
           Le réseau complet contient déjà le pack dans Velocity/plugins/Geyser-Velocity/packs.
           Mise à jour : fusionner le dossier Velocity fourni avec celui du réseau, puis redémarrer Velocity.
           Ne pas remplacer les configurations, les clés ou les mondes. Rejoindre Education sur 19133.
