@@ -351,7 +351,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Économie et stockage§r\n\nMarchand : -0,5 point de taxe shop par rang.\nTrésorier : +1 million Larry de plafond.\nEntrepôt : +1 palier de coffre, jusqu’à 54.",
             "§2Ressources§r\n\nMineur, Bûcheron, Agriculteur, Pêcheur : +10 % XP de clan par rang, sur leurs activités.\nAucun bonus de drops ni duplication d’objets.",
             "§2Combat et social§r\n\nGuerrier : +10 % XP PvP admissible par rang.\nRecruteur : +5 membres.\nDiplomate : +2 alliances.\nPrestige : +1 couleur.",
-            "§2Quêtes collectives§r\n\nClique le livre des quêtes dans /clan. Les objectifs changent chaque semaine. Terminez 2 objectifs différents pour gagner 2 points.\nQuêtes : +1 choix par rang.",
+            "§2Quêtes collectives§r\n\nClique le livre des quêtes dans /clan. Les objectifs changent chaque semaine. Terminez 3 objectifs dont un étoilé pour gagner 2 points.\nQuêtes : +1 choix par rang.",
             "§2Quêtes • participation§r\n\n/clan quests ou /clan skills quests. Survole les icônes pour connaître les actions et la progression. 3 choix de base, jusqu’à 8.",
             "§2Quêtes • exemples§r\n\nTonds des moutons, fais naître des animaux ou enchante à la table. Pour le miel, prends une fiole vide et vise une ruche pleine.",
             "§2Quêtes • conditions§r\n\nLa semaine débute le lundi. Mine les blocs naturels à la pioche. Pour les bûches, utilise une hache. Les alliés et les duels répétés ne comptent pas.",
@@ -857,7 +857,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Sommaire§r\n\n/helps economie\nPrix, ventes, échanges.\n/helps quetes\nObjectifs et gains.\n/helps clan\nGérer ton équipe.\n\nUtilise TAB après un espace pour les arguments.",
             "§2Quêtes du jour§r\n\n/quests : choisis un défi.\nCasse 20 blocs naturels, récolte 10 cultures mûres, tue 5 créatures ou pêche 3 prises.\n/quests claim : 100 Larry.",
             "§2Quêtes de la semaine§r\n\n75 blocs naturels, 30 cultures mûres, 20 créatures ou 10 prises. Un seul objectif suffit.\n/quests weekly claim : 400 Larry.",
-            "§2Quêtes de clan§r\n\n/clan quests : lis les consignes et le nombre restant. Tous les membres en survie contribuent. Deux défis différents donnent 2 points par semaine.",
+            "§2Quêtes de clan§r\n\n/clan quests : lis les consignes et le nombre restant. Tous les membres en survie contribuent. Trois défis dont un étoilé donnent 2 points par semaine.",
             "§2Succès§r\n\n/succes : parcours les catégories et consulte le prochain palier. Gains automatiques dès 250 Larry. /check indique la progression du chunk.",
             "§2Prix de revente§r\n\nLe prix affiché est brut. Les ressources faciles à produire ont un plafond, même transformées. Vérifie le montant net avant /sell all.",
             "§2Téléportation§r\n\n/spawn : point de départ\n/bed : ton lit de réapparition valide\n\nNe bouge pas pendant 5 secondes. /bed et /spawn partagent un délai de 30 secondes après chaque téléportation réussie. Pendant 20 secondes après un coup PvP, toutes les commandes sont bloquées. Se déconnecter pendant ce délai entraîne la mort.",
@@ -967,12 +967,12 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(a.length!=2||own!=null||!a[1].matches("[A-Za-z0-9_]{3,16}")){msg(p,"Usage : /clan join <nom> (sans clan)");return true;}
                 String n=a[1].toLowerCase(Locale.ROOT);
                 if(!n.equals(db.getString("invites."+id(p)))||!db.contains(clanPath(n))||db.getLong("invite-expires."+id(p))<=System.currentTimeMillis()){msg(p,"Aucune invitation valide pour ce clan.");return true;}
-                String snapshot=db.saveToString();List<String> m=db.getStringList(clanPath(n)+".members");if(m.size()>=ClanSkills.members(skillRank(n,ClanSkills.Skill.RECRUIT))){msg(p,"Clan complet ("+ClanSkills.members(skillRank(n,ClanSkills.Skill.RECRUIT))+" membres).");return true;}if(!m.contains(id(p)))m.add(id(p));db.set(clanPath(n)+".members",m);db.set("clan-members."+id(p),n);db.set(clanPath(n)+".roles."+id(p),"member");db.set("invites."+id(p),null);if(!saveClanChange(p,snapshot))return true;msg(p,"Tu as rejoint le clan.");return true;
+                String snapshot=db.saveToString();List<String> m=db.getStringList(clanPath(n)+".members");if(m.size()>=ClanSkills.members(skillRank(n,ClanSkills.Skill.RECRUIT))){msg(p,"Clan complet ("+ClanSkills.members(skillRank(n,ClanSkills.Skill.RECRUIT))+" membres).");return true;}if(db.contains(clanPath(n)+".skill-weekly.period"))startClanWeek(n,weeklyQuestKey());if(!m.contains(id(p)))m.add(id(p));db.set(clanPath(n)+".members",m);db.set("clan-members."+id(p),n);db.set(clanPath(n)+".roles."+id(p),"member");db.set("invites."+id(p),null);if(!saveClanChange(p,snapshot))return true;msg(p,"Tu as rejoint le clan.");return true;
             }
             case "leave" -> {
                 if(own==null){msg(p,"Tu n'as pas de clan.");return true;}
                 String path=clanPath(own);if(id(p).equals(db.getString(path+".owner"))){msg(p,"Transfère le rôle avec /clan transfer <joueur> ou dissous le clan avec /clan disband confirm.");return true;}
-                String snapshot=db.saveToString();List<String> m=db.getStringList(path+".members");m.remove(id(p));db.set(path+".members",m);db.set(path+".roles."+id(p),null);db.set("clan-members."+id(p),null);if(!saveClanChange(p,snapshot))return true;if(p.getOpenInventory().getTopInventory().getHolder() instanceof ClanChestHolder)p.closeInventory();msg(p,"Tu as quitté le clan.");return true;
+                String snapshot=db.saveToString();List<String> m=db.getStringList(path+".members");if(db.contains(path+".skill-weekly.period"))startClanWeek(own,weeklyQuestKey());m.remove(id(p));db.set(path+".members",m);db.set(path+".roles."+id(p),null);db.set("clan-members."+id(p),null);if(!saveClanChange(p,snapshot))return true;if(p.getOpenInventory().getTopInventory().getHolder() instanceof ClanChestHolder)p.closeInventory();msg(p,"Tu as quitté le clan.");return true;
             }
             case "transfer" -> {
                 if(own==null||a.length!=2||!id(p).equals(db.getString(clanPath(own)+".owner"))){msg(p,"Chef seulement: /clan transfer <joueur>.");return true;}
@@ -1112,7 +1112,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         "Utilise une fiole sur une ruche pleine."
     };
     private static final Material[] CLAN_ICONS={Material.STONE,Material.ROTTEN_FLESH,Material.WHEAT,Material.FISHING_ROD,Material.IRON_PICKAXE,Material.IRON_AXE,Material.IRON_SWORD,Material.SHEARS,Material.CARROT,Material.ENCHANTING_TABLE,Material.BOW,Material.HONEY_BOTTLE};
-    private int questChoices(int rank){return Math.min(8,2+ClanSkills.questOptions(rank));}
+    private int questChoices(int rank){return Math.min(10,4+ClanSkills.questOptions(rank));}
     private int skillRank(String clan,ClanSkills.Skill skill){return clan==null?0:ClanSkills.rank(db.getInt(clanPath(clan)+".skills."+skill.id,0));}
     private long skillPoints(String clan){
         Map<ClanSkills.Skill,Integer> ranks=new EnumMap<>(ClanSkills.Skill.class);
@@ -1188,25 +1188,66 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         openClanSkills(p,clan);
     }
     private int objectiveIndex(String objective){for(int i=0;i<CLAN_OBJECTIVES.length;i++)if(CLAN_OBJECTIVES[i].equals(objective))return i;return -1;}
+    // Freeze the roster before recording any contribution or changing membership.
+    private void startClanWeek(String clan,String week){
+        String root=clanPath(clan),path=root+".skill-weekly";
+        String old=db.getString(path+".period","");
+        if(old.compareTo(week)>0 || (week.equals(old)&&db.getInt(path+".size",0)>0))return;
+        List<String> members=db.getStringList(root+".members");
+        int size=members.size();
+        if(old.equals(weekKey(LocalDate.now().minusWeeks(1))) && db.contains(path+".size")){
+            size=0;
+            for(String member:members)if(db.getBoolean(path+".active."+member))size++;
+        }
+        if(!week.equals(old))db.set(path,null);
+        db.set(path+".period",week);
+        db.set(path+".size",Math.max(1,size));
+        saveSoon();
+    }
+    private long clanGoal(String path,int index){
+        long size=Math.max(1,db.getInt(path+".size",1));
+        return (CLAN_GOALS[index]*(5+4*(size-1))+9)/10;
+    }
+    private boolean starred(int index){
+        return index==9 || index==10;
+    }
+    // Ensure every rotation offers an active challenge even at rank zero.
+    private int weeklyIndex(int start,int slot){
+        int index=(start+slot)%CLAN_OBJECTIVES.length;
+        if(start<=4 || start==11){
+            if(slot==4)return 9;
+            if(index==9)return (start+4)%CLAN_OBJECTIVES.length;
+        }
+        return index;
+    }
     private void recordClanQuest(Player p,String objective){
         if(!core.isEconomyPlayer(p))return;String clan=clanOf(p.getUniqueId());if(clan==null)return;
         String path=clanPath(clan)+".skill-weekly",week=weeklyQuestKey(),previous=db.getString(path+".period","");
         if(previous.compareTo(week)>0)return;
-        if(!week.equals(previous)){db.set(path,null);db.set(path+".period",week);}
+        startClanWeek(clan,week);
+        db.set(path+".active."+id(p),true);
+        saveSoon();
         int i=objectiveIndex(objective);if(i<0)return;
         // Rotate the available objectives every ISO week; all activity is tracked for newly unlocked options.
-        String stat=path+".progress."+objective;db.set(stat,Math.min(CLAN_GOALS[i],db.getLong(stat,0)+1));
+        String stat=path+".progress."+objective;db.set(stat,Math.min(clanGoal(path,i),db.getLong(stat,0)+1));
         claimClanQuestIfReady(p,clan);
     }
-    private static final int REQUIRED_CLAN_GOALS=2;
+    private static final int REQUIRED_CLAN_GOALS=3;
     private int completedClanGoals(String path,String week,int start,int options){
         if(!week.equals(db.getString(path+".period")))return 0;
         int completed=0;
         for(int j=0;j<options;j++){
-            int k=(start+j)%CLAN_OBJECTIVES.length;
-            if(db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=CLAN_GOALS[k])completed++;
+            int k=weeklyIndex(start,j);
+            if(db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=clanGoal(path,k))completed++;
         }
         return completed;
+    }
+    private boolean hasStarredGoal(String path,int start,int options){
+        for(int j=0;j<options;j++){
+            int k=weeklyIndex(start,j);
+            if(starred(k)&&db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=clanGoal(path,k))return true;
+        }
+        return false;
     }
     private void claimClanQuestIfReady(Player p,String clan){
         if(!core.isEconomyPlayer(p)||!Objects.equals(clan,clanOf(p.getUniqueId())))return;
@@ -1214,12 +1255,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         if(!week.equals(db.getString(path+".period")))return;
         int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=questChoices(skillRank(clan,ClanSkills.Skill.QUESTS));
         if(!ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week))return;
-        if(completedClanGoals(path,week,start,options)<REQUIRED_CLAN_GOALS)return;
+        if(completedClanGoals(path,week,start,options)<REQUIRED_CLAN_GOALS || !hasStarredGoal(path,start,options))return;
         String snapshot=db.saveToString();
         db.set(clanPath(clan)+".skill-last-claimed",week);db.set(clanPath(clan)+".skill-weekly-points",db.getLong(clanPath(clan)+".skill-weekly-points",0)+2);
-        if(saveClanChange(p,snapshot))msg(p,"Deux objectifs collectifs accomplis : +2 points de compétence pour le clan !");
+        if(saveClanChange(p,snapshot))msg(p,"Trois objectifs collectifs accomplis : +2 points de compétence pour le clan !");
     }
     private void openClanQuests(Player p,String clan){
+        startClanWeek(clan,weeklyQuestKey());
         claimClanQuestIfReady(p,clan);
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
         int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=questChoices(skillRank(clan,ClanSkills.Skill.QUESTS));
@@ -1228,10 +1270,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         int done=completedClanGoals(path,week,start,options);
         inv.setItem(4,item(Material.BOOK,"Défi difficile • "+week,
             paid?"§aRécompense déjà obtenue":"§eObjectifs validés : "+done+" / "+REQUIRED_CLAN_GOALS,
-            "§7Terminez deux objectifs différents.","§7Gain : 2 points par clan et par semaine."));
-        for(int j=0;j<options;j++){int k=(start+j)%CLAN_OBJECTIVES.length;long progress=week.equals(db.getString(path+".period"))?db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0):0;
-            long goal=CLAN_GOALS[k],left=Math.max(0,goal-progress);
-            inv.setItem(9+j,item(left==0?Material.LIME_DYE:CLAN_ICONS[k],CLAN_GOAL_NAMES[k],
+            "§7Effectif fixé pour la semaine : "+db.getInt(path+".size"),
+            hasStarredGoal(path,start,options)?"§aDéfi ★ validé":"§eTerminez au moins un défi ★.","§7Gain : 2 points par clan et par semaine."));
+        for(int j=0;j<options;j++){int k=weeklyIndex(start,j);long progress=week.equals(db.getString(path+".period"))?db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0):0;
+            long goal=clanGoal(path,k),left=Math.max(0,goal-progress);
+            inv.setItem(9+j,item(left==0?Material.LIME_DYE:CLAN_ICONS[k],(starred(k)?"★ ":"")+CLAN_GOAL_NAMES[k],
                 "§f"+CLAN_HINTS[k],"§7Progression du clan en survie",
                 "§b"+progress+" / "+goal+" §7("+Math.min(100,progress*100/goal)+" %)",
                 left==0?"§aObjectif terminé":"§eIl reste "+left+" actions",
@@ -1254,7 +1297,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
     private String dailyQuestKey() { return LocalDate.now().toString(); }
     private String weeklyQuestKey() {
-        LocalDate now=LocalDate.now();
+        return weekKey(LocalDate.now());
+    }
+    private String weekKey(LocalDate now){
         WeekFields wf=WeekFields.ISO;
         return now.get(wf.weekBasedYear())+"-W"+String.format(Locale.ROOT,"%02d",now.get(wf.weekOfWeekBasedYear()));
     }
