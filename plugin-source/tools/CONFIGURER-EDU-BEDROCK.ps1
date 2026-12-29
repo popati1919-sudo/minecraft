@@ -151,9 +151,9 @@ try {
         }
         if ((Get-FileHash -LiteralPath $target.Key -Algorithm SHA256).Hash -ne $expectedHash) { throw "La cle EduFloodgate copiee sur $($target.Server) ne correspond pas a celle de Velocity." }
     }
-    $verifiedFloodgate = [IO.File]::ReadAllText($floodgatePath)
-    if ([regex]::Matches($verifiedFloodgate, '(?m)^send-floodgate-data[ \t]*:[ \t]*true[ \t]*$').Count -ne 1) {
-        throw ("Verification finale echouee : send-floodgate-data doit apparaitre exactement une fois avec la valeur true. Contenu lu : <" + $verifiedFloodgate + ">")
+    $entries = @([IO.File]::ReadAllLines($floodgatePath) | Where-Object { $_ -cmatch '^send-floodgate-data[ \t]*:' })
+    if ($entries.Count -ne 1 -or $entries[0] -cnotmatch '^send-floodgate-data[ \t]*:[ \t]*true[ \t]*$') {
+        throw "Verification finale echouee dans $floodgatePath : send-floodgate-data doit apparaitre une seule fois avec la valeur true. Entrees trouvees : $($entries.Count)."
     }
 }
 catch { Write-Warning "Configuration interrompue. Les fichiers precedents sont sauvegardes dans : $backup"; throw }
