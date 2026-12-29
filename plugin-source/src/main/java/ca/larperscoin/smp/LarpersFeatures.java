@@ -351,7 +351,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Économie et stockage§r\n\nMarchand : -0,5 point de taxe shop par rang.\nTrésorier : +1 million Larry de plafond.\nEntrepôt : +1 palier de coffre, jusqu’à 54.",
             "§2Ressources§r\n\nMineur, Bûcheron, Agriculteur, Pêcheur : +10 % XP de clan par rang, sur leurs activités.\nAucun bonus de drops ni duplication d’objets.",
             "§2Combat et social§r\n\nGuerrier : +10 % XP PvP admissible par rang.\nRecruteur : +5 membres.\nDiplomate : +2 alliances.\nPrestige : +1 couleur.",
-            "§2Quêtes collectives§r\n\nClique le livre des quêtes dans /clan. Les objectifs changent chaque semaine. Le premier objectif terminé rapporte 2 points au clan.\nQuêtes : +1 choix par rang.",
+            "§2Quêtes collectives§r\n\nClique le livre des quêtes dans /clan. Les objectifs changent chaque semaine. Terminez 2 objectifs différents pour gagner 2 points.\nQuêtes : +1 choix par rang.",
             "§2Quêtes • participation§r\n\n/clan quests ou /clan skills quests. Survole les icônes pour connaître les actions et la progression. 3 choix de base, jusqu’à 8.",
             "§2Quêtes • exemples§r\n\nTonds des moutons, fais naître des animaux ou enchante à la table. Pour le miel, prends une fiole vide et vise une ruche pleine.",
             "§2Quêtes • conditions§r\n\nLa semaine débute le lundi. Mine les blocs naturels à la pioche. Pour les bûches, utilise une hache. Les alliés et les duels répétés ne comptent pas.",
@@ -857,7 +857,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Sommaire§r\n\n/helps economie\nPrix, ventes, échanges.\n/helps quetes\nObjectifs et gains.\n/helps clan\nGérer ton équipe.\n\nUtilise TAB après un espace pour les arguments.",
             "§2Quêtes du jour§r\n\n/quests : choisis un défi.\nCasse 20 blocs naturels, récolte 10 cultures mûres, tue 5 créatures ou pêche 3 prises.\n/quests claim : 100 Larry.",
             "§2Quêtes de la semaine§r\n\n75 blocs naturels, 30 cultures mûres, 20 créatures ou 10 prises. Un seul objectif suffit.\n/quests weekly claim : 400 Larry.",
-            "§2Quêtes de clan§r\n\n/clan quests : lis les consignes et le nombre restant. Tous les membres en survie contribuent. Le premier défi fini donne 2 points au clan.",
+            "§2Quêtes de clan§r\n\n/clan quests : lis les consignes et le nombre restant. Tous les membres en survie contribuent. Deux défis différents donnent 2 points par semaine.",
             "§2Succès§r\n\n/succes : parcours les catégories et consulte le prochain palier. Gains automatiques dès 250 Larry. /check indique la progression du chunk.",
             "§2Prix de revente§r\n\nLe prix affiché est brut. Les ressources faciles à produire ont un plafond, même transformées. Vérifie le montant net avant /sell all.",
             "§2Téléportation§r\n\n/spawn : point de départ\n/bed : ton lit de réapparition valide\n\nNe bouge pas pendant 5 secondes. /bed et /spawn partagent un délai de 30 secondes après chaque téléportation réussie. Pendant 20 secondes après un coup PvP, toutes les commandes sont bloquées. Se déconnecter pendant ce délai entraîne la mort.",
@@ -1095,7 +1095,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     private static final int[] SKILL_SLOTS={19,37,23,25,21,30,39,48,34,28,32,41};
     private static final String[] CLAN_OBJECTIVES={"blocks","kills","crops","fish","mining","wood","pvp","sheep-shorn","animals-bred","table-enchants","bow-kills","honey-bottled"};
-    private static final long[] CLAN_GOALS={1000,200,500,100,500,500,20,80,45,25,60,40};
+    private static final long[] CLAN_GOALS={50000,5000,20000,1500,30000,10000,100,2000,750,300,1200,800};
     private static final String[] CLAN_GOAL_NAMES={"Blocs naturels","Créatures","Cultures mûres","Poissons","Blocs minés","Bûches","Duels admissibles","Laine de saison","Élevage","À la table","Tir de précision","Apiculture"};
     private static final String[] CLAN_HINTS={
         "Casse des blocs naturels, pas ceux posés.",
@@ -1198,31 +1198,44 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         String stat=path+".progress."+objective;db.set(stat,Math.min(CLAN_GOALS[i],db.getLong(stat,0)+1));
         claimClanQuestIfReady(p,clan);
     }
+    private static final int REQUIRED_CLAN_GOALS=2;
+    private int completedClanGoals(String path,String week,int start,int options){
+        if(!week.equals(db.getString(path+".period")))return 0;
+        int completed=0;
+        for(int j=0;j<options;j++){
+            int k=(start+j)%CLAN_OBJECTIVES.length;
+            if(db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=CLAN_GOALS[k])completed++;
+        }
+        return completed;
+    }
     private void claimClanQuestIfReady(Player p,String clan){
         if(!core.isEconomyPlayer(p)||!Objects.equals(clan,clanOf(p.getUniqueId())))return;
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
         if(!week.equals(db.getString(path+".period")))return;
         int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=questChoices(skillRank(clan,ClanSkills.Skill.QUESTS));
         if(!ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week))return;
-        boolean ready=false;for(int j=0;j<options;j++){int k=(start+j)%CLAN_OBJECTIVES.length;if(db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=CLAN_GOALS[k]){ready=true;break;}}
-        if(!ready)return;
+        if(completedClanGoals(path,week,start,options)<REQUIRED_CLAN_GOALS)return;
         String snapshot=db.saveToString();
         db.set(clanPath(clan)+".skill-last-claimed",week);db.set(clanPath(clan)+".skill-weekly-points",db.getLong(clanPath(clan)+".skill-weekly-points",0)+2);
-        if(saveClanChange(p,snapshot))msg(p,"Quête collective accomplie : +2 points de compétence pour le clan !");
+        if(saveClanChange(p,snapshot))msg(p,"Deux objectifs collectifs accomplis : +2 points de compétence pour le clan !");
     }
     private void openClanQuests(Player p,String clan){
         claimClanQuestIfReady(p,clan);
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
         int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=questChoices(skillRank(clan,ClanSkills.Skill.QUESTS));
         Inventory inv=menu(27,"Larry | Quêtes du clan");((LarryMenuHolder)inv.getHolder()).clanIdentity=clanBankId(clan);
-        inv.setItem(4,item(Material.BOOK,"Semaine "+week,ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week)?"Premier objectif terminé : +2 points":"Récompense déjà obtenue"));
+        boolean paid=week.equals(db.getString(clanPath(clan)+".skill-last-claimed"));
+        int done=completedClanGoals(path,week,start,options);
+        inv.setItem(4,item(Material.BOOK,"Défi difficile • "+week,
+            paid?"§aRécompense déjà obtenue":"§eObjectifs validés : "+done+" / "+REQUIRED_CLAN_GOALS,
+            "§7Terminez deux objectifs différents.","§7Gain : 2 points par clan et par semaine."));
         for(int j=0;j<options;j++){int k=(start+j)%CLAN_OBJECTIVES.length;long progress=week.equals(db.getString(path+".period"))?db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0):0;
             long goal=CLAN_GOALS[k],left=Math.max(0,goal-progress);
             inv.setItem(9+j,item(left==0?Material.LIME_DYE:CLAN_ICONS[k],CLAN_GOAL_NAMES[k],
                 "§f"+CLAN_HINTS[k],"§7Progression du clan en survie",
                 "§b"+progress+" / "+goal+" §7("+Math.min(100,progress*100/goal)+" %)",
                 left==0?"§aObjectif terminé":"§eIl reste "+left+" actions",
-                "§7Premier objectif terminé : +2 points",
+                paid?"§aRécompense déjà obtenue":"§eDéfis validés : "+done+" / "+REQUIRED_CLAN_GOALS,
                 "§7Une récompense par semaine, lundi à dimanche."));}
         inv.setItem(22,item(Material.ARROW,"Retour"));p.openInventory(inv);
     }

@@ -654,7 +654,7 @@ jobs:
           /admin holo top banques clans 10
           /admin holo top chasses primes 3
           Les classements sont actualisés toutes les 30 secondes quand la zone est chargée.
-          /clan quests : 3 à 8 choix parmi 12 missions. Le premier objectif atteint donne 2 points par semaine.
+          /clan quests : 3 à 8 choix parmi 12 missions. Terminer deux objectifs différents donne 2 points par semaine.
           /helps joueur | economie | quetes | clan | modo | admin. Utiliser TAB après chaque argument.
           Le réseau complet contient déjà le pack dans Velocity/plugins/Geyser-Velocity/packs.
           Mise à jour : fusionner le dossier Velocity fourni avec celui du réseau, puis redémarrer Velocity.
