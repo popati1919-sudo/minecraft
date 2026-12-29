@@ -606,7 +606,7 @@ jobs:
           test -s package/LarrySMP-Network/configure.bat
           test -s package/LarrySMP-Network/gestion.bat
 
-      - name: Construire le pack Education optionnel et la mise a jour du plugin
+      - name: Installer le pack Education et la mise a jour du plugin
         run: |
           set -euo pipefail
           root="$PWD/package/LarrySMP-Network"
@@ -618,6 +618,12 @@ jobs:
           unzip -tq "$dst/Larry-Givre.mcpack"
           test "$(find "$work/textures" -name '*.png' | wc -l)" -eq 7
           cmp "$root/SMP/plugins/LarpersCoin.jar" "$root/Lobby/plugins/LarpersCoin.jar"
+          packs=Velocity/plugins/Geyser-Velocity/packs
+          mkdir -p "$root/$packs" "Update/$packs"
+          cp "$dst/Larry-Givre.mcpack" "$root/$packs/"
+          cp "$dst/Larry-Givre.mcpack" "Update/$packs/"
+          cmp "$root/$packs/Larry-Givre.mcpack" "Update/$packs/Larry-Givre.mcpack"
+          test ! -e "$root/BedrockProxy/plugins/Geyser-Velocity/packs/Larry-Givre.mcpack"
           cat > "$dst/Installation.txt" <<'GUIDE'
           Copier LarryEdition.jar dans Velocity/plugins et BedrockProxy/plugins. Redemarrer les deux proxies.
           Serveurs arrêtés, sauvegarder les dossiers LarpersCoin avant la première mise à jour.
@@ -635,15 +641,42 @@ jobs:
           /admin bot remove Milo
           Les mêmes commandes list, move et remove existent pour holo.
           Les bots sont des mannequins décoratifs, sans compte, IA ni économie.
-          Pack facultatif pour les joueurs Education : importer Larry-Givre.mcpack et activer dans les ressources globales si disponibles.
-          Pour le proposer depuis le proxy Education, copier le pack dans Velocity/plugins/Geyser-Velocity/packs et relancer Velocity.
+          Le réseau complet contient déjà le pack dans Velocity/plugins/Geyser-Velocity/packs.
+          Mise à jour : fusionner le dossier Velocity fourni avec celui du réseau, puis redémarrer Velocity.
+          Ne pas remplacer les configurations, les clés ou les mondes. Rejoindre Education sur 19133.
           Retirer le fichier du dossier packs puis relancer pour revenir aux textures normales.
           Effet global dans ce pack : les vrais zombies adultes, cristaux et éclats d'améthyste et boules de neige changent aussi.
           Il ne crée aucun nouveau bloc ni comportement et ne modifie pas les inventaires.
           GUIDE
           mkdir -p Update
-          cp "$root/SMP/plugins/LarpersCoin.jar" "$dst/"* Update/
+          cp "$root/SMP/plugins/LarpersCoin.jar" "$dst/Installation.txt" Update/
           cp "$root/Velocity/plugins/LarryEdition.jar" Update/
+      - name: Verifier que EduGeyser ouvre le pack sur un proxy temporaire
+        run: |
+          set -euo pipefail
+          src="$PWD/package/LarrySMP-Network/Velocity"
+          cd "$(mktemp -d)"
+          cp -r "$src/plugins" .
+          cp "$src/velocity.jar" .
+          sed 's/^bind = .*/bind = "127.0.0.1:25565"/' "$src/velocity.toml" > velocity.toml
+          openssl rand -hex 24 > forwarding.secret
+          pack=plugins/Geyser-Velocity/packs/Larry-Givre.mcpack
+          touch -a -t 200001010000 "$pack"
+          before=$(stat -c %X "$pack")
+          java -Xmx1G -jar velocity.jar >edu.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in {1..80}; do
+            if test "$(stat -c %X "$pack")" -gt "$before"; then break; fi
+            kill -0 "$pid" || break
+            sleep 1
+          done
+          sleep 2
+          tail -25 edu.log
+          test "$(stat -c %X "$pack")" -gt "$before"
+          if grep -Ei '(error|invalid|failed).*Larry-Givre' edu.log; then exit 1; fi
+          echo 'PASS Education proxy read Larry-Givre.mcpack'
+
       - name: Publier la mise a jour legere
         uses: actions/upload-artifact@v4
         with:
