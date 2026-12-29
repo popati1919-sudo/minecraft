@@ -46,7 +46,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private final LarpersCoin core;
     private final YamlConfiguration db;
     private final File file;
-    private final LarryDisplays displays;
+    final LarryDisplays displays;
     private final Set<UUID> frozen = new HashSet<>();
     private final Set<String> playerPlacedBlocks = new HashSet<>();
     private final Map<String, Inventory> clanChests = new HashMap<>();
@@ -114,7 +114,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         file = new File(plugin.getDataFolder(), "features.yml");
         db=new YamlConfiguration();
         try{if(file.exists())db.load(file);}catch(Exception ex){throw new IllegalStateException("features.yml illisible",ex);}
-        displays=new LarryDisplays(core,db,this::save);
+        displays=new LarryDisplays(this,core,db,this::save);
         auctionsReady=core.migrateAuctions(db.getConfigurationSection("ah"));
         if(!db.getBoolean("market.scale-v2")){
             for(String key:SHOP_PRICES.keySet()){
@@ -282,6 +282,28 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         p.openInventory(inv);
     }
 
+    boolean watching(Player p){return watch.active(p);}
+    String topText(String type,int count){
+        StringBuilder text=new StringBuilder("§6§lTOP "+count+" • "+type.toUpperCase(Locale.ROOT));
+        if(type.equals("clans")){
+            var clans=db.getConfigurationSection("clans");
+            if(clans!=null)clans.getKeys(false).stream().sorted(Comparator.comparingDouble((String n)->clanBank(n)).reversed().thenComparing(n->n))
+                .limit(count).forEach(n->appendRow(text,db.getString(clanPath(n)+".name",n),clanBank(n)));
+        }else{
+            var values=type.equals("primes")?core.bountyLeaderboard():core.fortunes();
+            values.entrySet().stream().sorted(Map.Entry.<UUID,Double>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                .limit(count).forEach(entry->{
+                    String name=Bukkit.getOfflinePlayer(entry.getKey()).getName();
+                    appendRow(text,name==null?entry.getKey().toString().substring(0,8):name,entry.getValue());
+                });
+        }
+        if(text.indexOf("\n")<0)text.append("\n§7Aucun résultat");
+        return text.toString();
+    }
+    private void appendRow(StringBuilder text,String name,double amount){
+        int rank=(int)text.chars().filter(ch->ch==10).count()+1;
+        text.append("\n§e").append(rank).append(". §f").append(name).append(" §7• §a").append(formatShopPrice(amount)).append(" $");
+    }
     private void openTopMenu(Player p) {
         Inventory inv=menu(27,"Larry | Classements");
         inv.setItem(11,item(Material.GOLD_INGOT,"Fortunes Larry","Voir les 10 joueurs les plus riches","/baltop"));
@@ -330,6 +352,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Ressources§r\n\nMineur, Bûcheron, Agriculteur, Pêcheur : +10 % XP de clan par rang, sur leurs activités.\nAucun bonus de drops ni duplication d’objets.",
             "§2Combat et social§r\n\nGuerrier : +10 % XP PvP admissible par rang.\nRecruteur : +5 membres.\nDiplomate : +2 alliances.\nPrestige : +1 couleur.",
             "§2Quêtes collectives§r\n\nClique le livre des quêtes dans /clan. Les objectifs changent chaque semaine. Le premier objectif terminé rapporte 2 points au clan.\nQuêtes : +1 choix par rang.",
+            "§2Quêtes • participation§r\n\n/clan quests ou /clan skills quests. Survole les icônes pour connaître les actions et la progression. 3 choix de base, jusqu’à 8.",
+            "§2Quêtes • exemples§r\n\nTonds des moutons, fais naître des animaux ou enchante à la table. Pour le miel, prends une fiole vide et vise une ruche pleine.",
+            "§2Quêtes • conditions§r\n\nLa semaine débute le lundi. Mine les blocs naturels à la pioche. Pour les bûches, utilise une hache. Les alliés et les duels répétés ne comptent pas.",
             "§2Alliances et couleurs§r\n\n/clan allies : liste.\n/clan allies request <clan>\n/clan allies accept <clan>\n/clan allies remove <clan>\nLe chef choisit une couleur dans le menu du clan."
         ));
         book.setItemMeta(meta);p.openBook(book);
@@ -429,8 +454,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         inv.setItem(30,item(Material.COMPASS,"Adresse du serveur","IP actuelle: "+serverDisplay("ip","Non configurée"),"Clique puis saisis: IP nom"));
         inv.setItem(32,item(Material.SHIELD,"Anti-triche","/ac status"));
         inv.setItem(38,item(Material.CHEST,"Organiser la boutique","Déplacer les articles par clic"));
-        inv.setItem(42,item(Material.PLAYER_HEAD,"Bots","/admin bot add <nom>","Clique pour voir la liste"));
-        inv.setItem(43,item(Material.OAK_SIGN,"Hologrammes","/admin holo add <nom> <texte>","Sépare les lignes avec |"));
+        inv.setItem(42,item(Material.PLAYER_HEAD,"Bots","/admin bot add <nom>","/admin bot mode <nom> survival","/admin bot inv <nom>"));
+        inv.setItem(43,item(Material.OAK_SIGN,"Hologrammes","/admin holo add <nom> <texte>","/admin holo top <nom> argent 5"));
         inv.setItem(40,item(Material.NAME_TAG,"Grades des joueurs","Ouvrir /rank"));
         inv.setItem(34,item(Material.SUNFLOWER,"Actualiser le menu"));
         inv.setItem(49,item(Material.BARRIER,"Fermer"));
@@ -626,7 +651,18 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] a) {
         String c = command.getName().toLowerCase(Locale.ROOT);
         if(sender instanceof Player p&&!core.authenticatedPlayer(p)){msg(sender,"Authentification ou récupération requise.");return true;}
-        if(c.equals("helps")){showPlayerGuide(sender);return true;}
+        if(c.equals("helps")){
+            if(sender instanceof Player p&&a.length>0){
+                switch(a[0].toLowerCase(Locale.ROOT)){
+                    case "admin" -> {if(core.isLpcAdmin(p))openAdminGuide(p);else msg(p,"Accès admin requis.");return true;}
+                    case "modo" -> {if(staff(p))p.performCommand("modo help");else msg(p,"Accès staff requis.");return true;}
+                    case "clan" -> {openClanGuide(p);return true;}
+                    case "quetes" -> {showPlayerGuide(p, "Quêtes");return true;}
+                    case "economie" -> {showPlayerGuide(p,"Économie");return true;}
+                }
+            }
+            showPlayerGuide(sender,"Accueil");return true;
+        }
         if(sender instanceof Player p&&plugin.getConfig().getBoolean("network.auth-only",false)){msg(p,"Rejoins le SMP pour utiliser cette commande.");return true;}
         if(sender instanceof Player p&&Set.of("clan","quest","quests","ah","shop","sell","trade").contains(c)&&!core.isEconomyPlayer(p)){msg(p,"Action réservée aux joueurs en survie.");return true;}
         try {
@@ -665,7 +701,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 case "invsee" -> {
                     if(!staff(sender)){msg(sender,"Permission insuffisante.");return true;}
                     if(a.length!=1){msg(sender,"Usage : /invsee <joueur>");return true;}
-                    Player t=Bukkit.getPlayerExact(a[0]); Player p=player(sender); if(p!=null){if(t==null)msg(p,"Joueur introuvable ou hors ligne.");else core.openInvsee(p,t);} return true;
+                    Player t=Bukkit.getPlayerExact(a[0]); Player p=player(sender); if(p!=null){if(t!=null)core.openInvsee(p,t);else if(core.isLpcAdmin(p)&&displays.ids("bot").contains(a[0].toLowerCase(Locale.ROOT)))core.openBotInventory(p,a[0].toLowerCase(Locale.ROOT));else msg(p,"Joueur ou bot introuvable.");} return true;
                 }
                 case "staffchat" -> {
                     if(!staff(sender)){msg(sender,"Permission insuffisante.");return true;}
@@ -788,13 +824,18 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             msg(sender,"Adresse affichée mise à jour sur le réseau: "+serverName+" — "+address+".");
             return true;
         }
-        msg(sender,"Sous-commandes : /admin help | /admin journalmodo | /admin market | /admin reset | /admin ip | /admin event");
+        msg(sender,"Sous-commandes : /admin bot | /admin holo | /admin help | /admin journalmodo | /admin market | /admin reset | /admin ip | /admin event");
         return true;
     }
 
     private List<String> adminGuidePages(){
         return List.of(
             "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/admin journalmodo [page] : visites\n/rank Alex : choisir son grade\n/setspawn : définir le point de spawn du SMP à ta position\n\nUtilise ces outils uniquement pour administrer.",
+            "§2Inventaires§r\n\n/invsee Alex\nClic gauche sur une pile, puis sur sa destination. Deux piles sont échangées. Clic droit pour annuler. Le bas est ton sac. Hors service uniquement.",
+            "§2Bots • création§r\n\n/admin bot add Milo\nCrée un bot en survie.\n/admin bot move Milo\nLe ramène près de toi.\n/admin bot list\nAffiche les noms.",
+            "§2Bots • gestion§r\n\n/admin bot inv Milo\n/admin bot mode Milo creative\nModes : survival, adventure, creative, spectator.\nVide le sac avant /admin bot remove Milo.",
+            "§2Hologrammes§r\n\n/admin holo add hall &bLarry | &fBienvenue\nLe signe | sépare les lignes.\n/admin holo move hall\n/admin holo list\n/admin holo remove hall",
+            "§2Classements en direct§r\n\n/admin holo top riches argent 5\nRemplace argent par clans ou primes. Choisis 1 à 10 lignes. Actualisation toutes les 30 secondes.",
             "§2Journal modo§r\n\n/admin journalmodo\nAffiche le modo, le joueur rejoint, l’heure et la durée.\n\n/admin journalmodo 2 ouvre la page suivante.",
             "§2Éditeur boutique§r\n\n/admin market edit ouvre l’interface pour organiser les articles.",
             "§2Placement boutique§r\n\n/admin market move diamond 1 Minerais\n\nPosition 1 = premier article. 36 articles par page.",
@@ -806,14 +847,20 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Surveillance§r\n\n/modo help : guide modo\n/modo : entrer ou sortir\n/tp Alex : observer\n/freeze Alex : bloquer/libérer\n/vanish : invisibilité\n/invsee Alex : inventaire",
             "§2Modération§r\n\n/mute Alex spam\n/mute Alex 30m spam\n/unmute Alex\n/kick Alex <raison>\n/ban Alex <raison>\n/pardon Alex\n/listban players",
             "§2IP et anti-triche§r\n\n/banip Alex <raison>\n/pardon-ip <IP>\n/listban ips\n/ac status\n/ac alerts\n/ac info Alex\n/ac top\n/ac log",
-            "§2Serveur et RAM§r\n\n/ram : consulter\n/ram 9 : limite au prochain démarrage SMP.\n/admin ip larry-smp.ca Larry SMP : adresse TAB.\n\nDashboard : port 8765.",
+            "§2Serveur et RAM§r\n\n/ram : consulter\n/ram 9 : limite au prochain démarrage SMP.\n/admin ip play.larry-smp.ca Larry SMP : adresse TAB.\n\nDashboard : port 8765.",
             "§2File et sauvegardes§r\n\n100 places normales.\nOWNER, ADMIN et MOD : priorité après connexion.\n\nAvant une mise à jour : arrêter le réseau et sauvegarder mondes, inventaires et plugins."
         );
     }
-    private void showPlayerGuide(CommandSender sender){
+    private void showPlayerGuide(CommandSender sender,String topic){
         List<String> pages=List.of(
             "§2Larry SMP§r\n\n/helps : ce guide\n/register <mdp> : créer ton compte\n/login <mdp> : connexion\n\nAu lobby, utilise la boussole pour rejoindre le SMP.\n/help : commandes disponibles sur ce serveur.",
-            "§2Téléportation§r\n\n/spawn : village\n/bed : ton lit de réapparition valide\n\nNe bouge pas pendant 5 secondes. /bed et /spawn partagent un délai de 30 secondes après chaque téléportation réussie. Pendant 20 secondes après un coup PvP, toutes les commandes sont bloquées. Se déconnecter pendant ce délai entraîne la mort.",
+            "§2Sommaire§r\n\n/helps economie\nPrix, ventes, échanges.\n/helps quetes\nObjectifs et gains.\n/helps clan\nGérer ton équipe.\n\nUtilise TAB après un espace pour les arguments.",
+            "§2Quêtes du jour§r\n\n/quests : choisis un défi.\nCasse 20 blocs naturels, récolte 10 cultures mûres, tue 5 créatures ou pêche 3 prises.\n/quests claim : 100 Larry.",
+            "§2Quêtes de la semaine§r\n\n75 blocs naturels, 30 cultures mûres, 20 créatures ou 10 prises. Un seul objectif suffit.\n/quests weekly claim : 400 Larry.",
+            "§2Quêtes de clan§r\n\n/clan quests : lis les consignes et le nombre restant. Tous les membres en survie contribuent. Le premier défi fini donne 2 points au clan.",
+            "§2Succès§r\n\n/succes : parcours les catégories et consulte le prochain palier. Gains automatiques dès 250 Larry. /check indique la progression du chunk.",
+            "§2Prix de revente§r\n\nLe prix affiché est brut. Les ressources faciles à produire ont un plafond, même transformées. Vérifie le montant net avant /sell all.",
+            "§2Téléportation§r\n\n/spawn : point de départ\n/bed : ton lit de réapparition valide\n\nNe bouge pas pendant 5 secondes. /bed et /spawn partagent un délai de 30 secondes après chaque téléportation réussie. Pendant 20 secondes après un coup PvP, toutes les commandes sont bloquées. Se déconnecter pendant ce délai entraîne la mort.",
             "§2Argent§r\n\n/balance, /bal ou /money : ton solde\n/pay <joueur> <montant> : payer\n/history : tes opérations\n/baltop : fortunes\n/top : classements",
             "§2Boutique§r\n\n/shop : parcourir\n/shop search <mot>\n/shop buy <objet> [quantité]\n/shop sell [quantité] : vendre en main\n/sell : menu de vente\n/sell all : tout vendre avec confirmation",
             "§2Quantités du shop§r\n\nChoisis un article, puis 1, 16, 64 ou Remplir l’inventaire. Vérifie la quantité et le prix total avant de cliquer.",
@@ -830,7 +877,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
         var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
         meta.setTitle("Guide du joueur");meta.setAuthor("Larry SMP");
-        meta.setPages(pages);book.setItemMeta(meta);player.openBook(book);
+        var selected=new ArrayList<String>();
+        for(String page:pages)if(topic.equals("Accueil")||topic.equals("Quêtes")&&page.matches("(?s)§2(Quêtes|Succès|Loterie).*")||topic.equals("Économie")&&page.matches("(?s)§2(Argent|Boutique|Quantités|Hôtel|Échanges|Prix).*"))selected.add(page);
+        meta.setPages(selected);book.setItemMeta(meta);player.openBook(book);
     }
     private void openAdminGuide(Player p){
         ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
@@ -887,6 +936,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         String sub=a[0].toLowerCase(Locale.ROOT);
         switch(sub) {
             case "help" -> {openClanGuide(p);return true;}
+            case "quests","quetes" -> {if(own==null)msg(p,"Rejoins un clan avant de consulter ses quêtes.");else openClanQuests(p,own);return true;}
             case "create" -> {
                 if(a.length<2||!a[1].matches("[A-Za-z0-9_]{3,16}")){msg(p,"Nom: 3 à 16 caractères alphanumériques.");return true;}
                 if(own!=null){msg(p,"Tu es déjà dans un clan.");return true;}
@@ -1044,9 +1094,25 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private static final int[] SKILL_SLOTS={19,37,23,25,21,30,39,48,34,28,32,41};
-    private static final String[] CLAN_OBJECTIVES={"blocks","kills","crops","fish","mining","wood","pvp"};
-    private static final long[] CLAN_GOALS={1000,200,500,100,500,500,20};
-    private static final String[] CLAN_GOAL_NAMES={"Blocs naturels","Créatures","Cultures mûres","Poissons","Blocs minés","Bûches","Kills PvP admissibles"};
+    private static final String[] CLAN_OBJECTIVES={"blocks","kills","crops","fish","mining","wood","pvp","sheep-shorn","animals-bred","table-enchants","bow-kills","honey-bottled"};
+    private static final long[] CLAN_GOALS={1000,200,500,100,500,500,20,80,45,25,60,40};
+    private static final String[] CLAN_GOAL_NAMES={"Blocs naturels","Créatures","Cultures mûres","Poissons","Blocs minés","Bûches","Duels admissibles","Laine de saison","Élevage","À la table","Tir de précision","Apiculture"};
+    private static final String[] CLAN_HINTS={
+        "Casse des blocs naturels, pas ceux posés.",
+        "Tue des créatures, hors joueurs.",
+        "Récolte des cultures à maturité.",
+        "Remonte des prises à la canne à pêche.",
+        "Casse des blocs naturels à la pioche.",
+        "Coupe des bûches non écorcées à la hache.",
+        "Bats des joueurs hors clan et alliances.",
+        "Tonds des moutons avec des cisailles.",
+        "Fais naître des animaux par reproduction.",
+        "Enchante des objets à la table.",
+        "Tue des monstres à la flèche ou à la fusée.",
+        "Utilise une fiole sur une ruche pleine."
+    };
+    private static final Material[] CLAN_ICONS={Material.STONE,Material.ROTTEN_FLESH,Material.WHEAT,Material.FISHING_ROD,Material.IRON_PICKAXE,Material.IRON_AXE,Material.IRON_SWORD,Material.SHEARS,Material.CARROT,Material.ENCHANTING_TABLE,Material.BOW,Material.HONEY_BOTTLE};
+    private int questChoices(int rank){return Math.min(8,2+ClanSkills.questOptions(rank));}
     private int skillRank(String clan,ClanSkills.Skill skill){return clan==null?0:ClanSkills.rank(db.getInt(clanPath(clan)+".skills."+skill.id,0));}
     private long skillPoints(String clan){
         Map<ClanSkills.Skill,Integer> ranks=new EnumMap<>(ClanSkills.Skill.class);
@@ -1065,7 +1131,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             case STORAGE->"Coffre : +"+rank+" niveau(x), maximum 54 cases";
             case RECRUIT->"Membres maximum : "+ClanSkills.members(rank);
             case WARRIOR,MINER,LUMBERJACK,FARMER,FISHER->"XP de clan : +"+rank*10+" %";
-            case QUESTS->"Objectifs hebdo disponibles : "+ClanSkills.questOptions(rank);
+            case QUESTS->"Objectifs hebdo disponibles : "+questChoices(rank);
             case TREASURER->"Banque : "+ClanSkills.bankLimit(rank)+" Larry";
             case DIPLOMAT->"Alliances maximum : "+ClanSkills.alliances(rank);
             case PRESTIGE->"Couleurs débloquées : "+rank+" (/clan skills color)";
@@ -1136,7 +1202,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         if(!core.isEconomyPlayer(p)||!Objects.equals(clan,clanOf(p.getUniqueId())))return;
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
         if(!week.equals(db.getString(path+".period")))return;
-        int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=ClanSkills.questOptions(skillRank(clan,ClanSkills.Skill.QUESTS));
+        int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=questChoices(skillRank(clan,ClanSkills.Skill.QUESTS));
         if(!ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week))return;
         boolean ready=false;for(int j=0;j<options;j++){int k=(start+j)%CLAN_OBJECTIVES.length;if(db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=CLAN_GOALS[k]){ready=true;break;}}
         if(!ready)return;
@@ -1147,11 +1213,17 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private void openClanQuests(Player p,String clan){
         claimClanQuestIfReady(p,clan);
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
-        int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=ClanSkills.questOptions(skillRank(clan,ClanSkills.Skill.QUESTS));
+        int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=questChoices(skillRank(clan,ClanSkills.Skill.QUESTS));
         Inventory inv=menu(27,"Larry | Quêtes du clan");((LarryMenuHolder)inv.getHolder()).clanIdentity=clanBankId(clan);
         inv.setItem(4,item(Material.BOOK,"Semaine "+week,ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week)?"Premier objectif terminé : +2 points":"Récompense déjà obtenue"));
         for(int j=0;j<options;j++){int k=(start+j)%CLAN_OBJECTIVES.length;long progress=week.equals(db.getString(path+".period"))?db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0):0;
-            inv.setItem(10+j,item(progress>=CLAN_GOALS[k]?Material.LIME_DYE:Material.PAPER,CLAN_GOAL_NAMES[k],progress+"/"+CLAN_GOALS[k]));}
+            long goal=CLAN_GOALS[k],left=Math.max(0,goal-progress);
+            inv.setItem(9+j,item(left==0?Material.LIME_DYE:CLAN_ICONS[k],CLAN_GOAL_NAMES[k],
+                "§f"+CLAN_HINTS[k],"§7Progression du clan en survie",
+                "§b"+progress+" / "+goal+" §7("+Math.min(100,progress*100/goal)+" %)",
+                left==0?"§aObjectif terminé":"§eIl reste "+left+" actions",
+                "§7Premier objectif terminé : +2 points",
+                "§7Une récompense par semaine, lundi à dimanche."));}
         inv.setItem(22,item(Material.ARROW,"Retour"));p.openInventory(inv);
     }
     private void openClanColors(Player p,String clan){
@@ -1242,7 +1314,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     private void generalProgress(Player player,String stat) {
         if(player.getGameMode()==org.bukkit.GameMode.SURVIVAL && !plugin.getConfig().getBoolean("network.auth-only",false))
+        {
             addAchievementProgress(player,stat,1);
+            if(objectiveIndex(stat)>=7)recordClanQuest(player,stat);
+        }
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
     public void onShear(PlayerShearEntityEvent e) {
@@ -2647,7 +2722,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             String targetName=ChatColor.stripColor(e.getCurrentItem().getItemMeta().getDisplayName());
             Player target=Bukkit.getPlayerExact(targetName);
             if(target==null) { msg(viewer,"Ce joueur n'est plus en ligne.");viewer.closeInventory();return; }
-            if(title.endsWith("invsee")) viewer.openInventory(target.getInventory());
+            if(title.endsWith("invsee")) nextMenuAction(viewer,menuHolder.inventory,()->core.openInvsee(viewer,target));
             else if(action.equals("rank")) openRank(viewer,target);
             else if(action.equals("op/deop")) {if(core.isLpcAdmin(viewer))openOpConfirm(viewer,target);}
             else if(Set.of("tp","mute","unmute").contains(action)) {viewer.closeInventory();viewer.performCommand(action+" "+target.getName());}
@@ -2998,6 +3073,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         String own=p==null?null:clanOf(p.getUniqueId());
         Collection<String> choices=List.of();
         switch(cmd){
+            case "helps" -> {if(n==1){var topics=new ArrayList<>(List.of("joueur","clan","quetes","economie"));if(staff)topics.add("modo");if(admin)topics.add("admin");choices=topics;}}
             case "shop" -> {
                 if(n==1)choices=List.of("search","buy","sell");
                 else if(n==2&&(first.equals("buy")||first.equals("search")))choices=SHOP.keySet();
@@ -3044,7 +3120,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 List<String> allowed=new ArrayList<>(List.of("help","top","leaderboard"));
                 if(own==null)allowed.addAll(List.of("create","join"));
                 else{
-                    allowed.addAll(List.of("leave","info","bank","allies","level","chest","stats","skills"));
+                    allowed.addAll(List.of("leave","info","bank","allies","level","chest","stats","skills","quests"));
                     if(officer)allowed.addAll(List.of("invite","audit"));
                     if(leader)allowed.addAll(List.of("transfer","disband","role"));
                 }
@@ -3076,13 +3152,21 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 if(admin){
                     if(n==1)choices=List.of("bot","holo","help","journalmodo","market","reset","ip","event");
                     else if(n==2)switch(first){
-                        case "bot","holo" -> choices=List.of("add","list","move","remove");
+                        case "bot" -> choices=List.of("add","list","move","remove","mode","inv");
+                        case "holo" -> choices=List.of("add","list","move","remove","top");
                         case "market" -> choices=List.of("increase","edit","move");
                         case "event" -> choices=List.of("list","start","stop","status");
                         case "reset" -> {var names=new ArrayList<>(tabPlayers(s,false));for(OfflinePlayer offline:Bukkit.getOfflinePlayers())if(offline.getName()!=null)names.add(offline.getName());choices=names;}
                         case "ip" -> choices=List.of(plugin.getConfig().getString("server-display.ip","larry-smp.ca"));
                         case "journalmodo" -> choices=List.of("1","2","3","4","5");
                     }
+                    else if(n==3&&first.equals("bot")&&Set.of("mode","inv").contains(second))choices=displays.ids("bot");
+                    else if(n==3&&first.equals("bot")&&second.equals("add"))choices=List.of("Milo","Nova","Alexis");
+                    else if(n==3&&first.equals("holo")&&Set.of("top","add").contains(second))choices=List.of("accueil","riches","equipes","chasse");
+                    else if(n==4&&first.equals("bot")&&second.equals("mode"))choices=List.of("survival","creative","adventure","spectator");
+                    else if(n==4&&first.equals("holo")&&second.equals("top"))choices=List.of("argent","clans","primes");
+                    else if(n==5&&first.equals("holo")&&second.equals("top"))choices=List.of("1","3","5","10");
+                    else if(n>=4&&first.equals("holo")&&second.equals("add"))choices=List.of("&6Bienvenue","&bLarry","&fSMP","|");
                     else if(n==3&&Set.of("bot","holo").contains(first)&&Set.of("move","remove").contains(second))choices=displays.ids(first);
                     else if(n==3&&first.equals("ip")){String name=plugin.getConfig().getString("server-display.name","Larry SMP");choices=List.of(name.split(" ")[0]);}
                     else if(n==3&&first.equals("market")){
@@ -3094,7 +3178,9 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     else if(n==5&&first.equals("market")&&second.equals("move"))choices=AISLES;
                 }
             }
-            case "rank","freeze","invsee" -> {if(n==1&&(cmd.equals("rank")?admin:staff))choices=tabPlayers(s,false);}
+            case "rank","freeze","invsee" -> {if(n==1&&(cmd.equals("rank")?admin:staff)){
+                var names=new ArrayList<>(tabPlayers(s,false));if(admin&&cmd.equals("invsee"))names.addAll(displays.ids("bot"));choices=names;
+            }}
             case "ac" -> {if(ac){if(n==1)choices=admin?List.of("help","status","alerts","info","top","log","reset","reload"):List.of("help","status","alerts","info","top","log");else if(n==2&&(first.equals("info")||admin&&first.equals("reset")))choices=tabPlayers(s,false);}}
             case "modo" -> {if(n==1&&staff)choices=List.of("help");}
             case "tp" -> {if(n==1&&(p!=null&&staff&&watch.active(p)||s.hasPermission("minecraft.command.teleport")))choices=tabPlayers(s,true);}

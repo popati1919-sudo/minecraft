@@ -51,6 +51,9 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class LarpersCoin extends JavaPlugin implements Listener, org.bukkit.command.CommandExecutor, TabCompleter {
     private static final class InvseeHolder implements InventoryHolder {
         private final UUID targetId;
+        String bot;
+        int selected=-1;
+        ItemStack expected;
         InvseeHolder(UUID targetId) { this.targetId = targetId; }
         UUID targetId() { return targetId; }
         @Override public Inventory getInventory() { return null; }
@@ -885,28 +888,76 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         }
     }
 
-    void openInvsee(Player viewer, Player target) {
-        Inventory menu = Bukkit.createInventory(new InvseeHolder(target.getUniqueId()), 54,
-                ChatColor.DARK_AQUA + "Inventaire: " + ChatColor.WHITE + target.getName());
-        ItemStack[] contents = target.getInventory().getStorageContents();
-        for (int slot = 0; slot < Math.min(contents.length, 36); slot++) {
-            ItemStack item = contents[slot];
-            if (item != null && item.getType() != Material.AIR) menu.setItem(slot, item.clone());
+    java.util.List<String> dashboardBots(){return features==null?java.util.List.of():features.displays.summary();}
+    java.util.Map<UUID,Double> fortunes(){
+        var result=new java.util.HashMap<UUID,Double>();
+        var section=data.getConfigurationSection("balances");
+        if(section!=null)for(String key:section.getKeys(false))try{
+            UUID uuid=UUID.fromString(key);double value=balance(uuid);
+            if(value>0)result.put(uuid,value);
+        }catch(IllegalArgumentException ignored){}
+        return result;
+    }
+    void openInvsee(Player viewer,Player target){
+        if(target==viewer){viewer.sendMessage("Utilise ton propre inventaire.");return;}
+        inspect(viewer,new InvseeHolder(target.getUniqueId()),target.getName());
+    }
+    void openBotInventory(Player viewer,String id){
+        if(!isLpcAdmin(viewer)||!features.displays.ids("bot").contains(id))return;
+        var holder=new InvseeHolder(features.displays.botUuid(id));holder.bot=id;
+        inspect(viewer,holder,"[BOT] "+id);
+    }
+    private void inspect(Player v,InvseeHolder h,String name){
+        if(!authenticatedPlayer(v)||!isStaff(v))return;
+        Inventory menu=Bukkit.createInventory(h,54,"§3Inventaire §f"+name);
+        if(!refreshInspect(v,menu,h)){v.sendMessage("Inventaire indisponible.");return;}
+        v.openInventory(menu);
+        new org.bukkit.scheduler.BukkitRunnable(){
+            public void run(){
+                if(!v.isOnline()||v.getOpenInventory().getTopInventory().getHolder()!=h){cancel();return;}
+                if(!refreshInspect(v,menu,h)){cancel();v.closeInventory();}
+            }
+        }.runTaskTimer(this,10L,10L);
+    }
+    private boolean available(Player v,InvseeHolder h){
+        if(!authenticatedPlayer(v)||!isStaff(v)||v.isDead())return false;
+        if(h.bot!=null)return isLpcAdmin(v)&&h.targetId.equals(features.displays.botUuid(h.bot));
+        Player t=Bukkit.getPlayer(h.targetId);
+        return t!=null&&t!=v&&authenticatedPlayer(t)&&!t.isDead()&&v.canSee(t)&&!features.watching(t);
+    }
+    private boolean editable(Player v){
+        return isLpcAdmin(v)&&!features.watching(v)&&v.getGameMode()!=org.bukkit.GameMode.SPECTATOR;
+    }
+    private int inspectSlot(int raw){
+        if(raw>=0&&raw<36)return raw;
+        if(raw>=45&&raw<=48)return raw-9;
+        return raw==50?40:-1;
+    }
+    private ItemStack readSlot(Player v,InvseeHolder h,int slot){
+        ItemStack stack=slot>=41?v.getInventory().getItem(slot-41):h.bot==null?
+            Bukkit.getPlayer(h.targetId).getInventory().getItem(slot):features.displays.stack(h.bot,slot);
+        return stack==null||stack.getType().isAir()?null:stack.clone();
+    }
+    private void writeSlot(Player v,InvseeHolder h,int slot,ItemStack stack){
+        if(slot>=41)v.getInventory().setItem(slot-41,stack);
+        else if(h.bot==null)Bukkit.getPlayer(h.targetId).getInventory().setItem(slot,stack);
+        else features.displays.stack(h.bot,slot,stack);
+    }
+    private boolean refreshInspect(Player v,Inventory menu,InvseeHolder h){
+        if(!available(v,h))return false;
+        for(int raw=0;raw<=50;raw++){
+            int slot=inspectSlot(raw);if(slot<0)continue;
+            ItemStack item=readSlot(v,h,slot);
+            if(!java.util.Objects.equals(menu.getItem(raw),item))menu.setItem(raw,item);
         }
-        ItemStack[] armor = target.getInventory().getArmorContents();
-        // Ordre Bukkit: bottes, jambières, plastron, casque.
-        int[] armorSlots = {45, 46, 47, 48};
-        for (int i = 0; i < armor.length; i++) {
-            ItemStack item = armor[i];
-            if (item != null && item.getType() != Material.AIR) menu.setItem(armorSlots[i], item.clone());
-        }
-        ItemStack offhand = target.getInventory().getItemInOffHand();
-        if (offhand != null && offhand.getType() != Material.AIR) menu.setItem(50, offhand.clone());
-        menu.setItem(49, namedItem(Material.SHIELD, ChatColor.YELLOW + "Main gauche"));
-        menu.setItem(51, namedItem(Material.IRON_CHESTPLATE, ChatColor.YELLOW + "Armure"));
-        menu.setItem(52, namedItem(Material.BARRIER, ChatColor.RED + "Consultation seulement"));
-        menu.setItem(53, namedItem(Material.PLAYER_HEAD, ChatColor.AQUA + target.getName()));
-        viewer.openInventory(menu);
+        menu.setItem(49,namedItem(Material.SHIELD,"§eMain secondaire →"));
+        menu.setItem(52,namedItem(Material.PAPER,!editable(v)?"§cLecture seule":h.selected<0?"§aChoisir une pile":"§eChoisir la destination • clic droit pour annuler"));
+        return true;
+    }
+    private boolean fits(int slot,ItemStack item){
+        if(item==null||slot<36||slot>39)return true;
+        String suffix=switch(slot){case 36->"_BOOTS";case 37->"_LEGGINGS";case 38->"_CHESTPLATE";default->"_HELMET";};
+        return item.getAmount()==1&&(item.getType().name().endsWith(suffix)||slot==38&&item.getType()==Material.ELYTRA);
     }
 
     private ItemStack namedItem(Material material, String name) {
@@ -927,7 +978,39 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     @EventHandler
     public void onInvseeClick(InventoryClickEvent event) {
         Inventory top = event.getView().getTopInventory();
-        if (top.getHolder() instanceof InvseeHolder) event.setCancelled(true);
+        if(!(top.getHolder() instanceof InvseeHolder h))return;
+        boolean denied=event.isCancelled();event.setCancelled(true);
+        if(denied||!(event.getWhoClicked() instanceof Player v)||!editable(v)||!available(v,h))return;
+        if(event.getClick()==org.bukkit.event.inventory.ClickType.RIGHT){h.selected=-1;h.expected=null;refreshInspect(v,top,h);return;}
+        if(event.getClick()!=org.bukkit.event.inventory.ClickType.LEFT||!event.getCursor().getType().isAir())return;
+        int raw=event.getRawSlot();if(raw<0||raw>=event.getView().countSlots())return;
+        int slot=raw<54?inspectSlot(raw):41+event.getView().convertSlot(raw);
+        if(slot<0||slot>76)return;
+        ItemStack now=readSlot(v,h,slot);
+        if(!java.util.Objects.equals(now,event.getCurrentItem()==null||event.getCurrentItem().getType().isAir()?null:event.getCurrentItem())){
+            h.selected=-1;refreshInspect(v,top,h);return;
+        }
+        if(h.selected<0){
+            if(now!=null){h.selected=slot;h.expected=now;v.sendMessage("§e"+now.getAmount()+" × "+now.getType()+" : clique sur la destination.");}
+            return;
+        }
+        int src=h.selected;h.selected=-1;
+        ItemStack original=h.expected;h.expected=null;
+        if(src==slot||src>=41&&slot>=41)return;
+        if(!fits(src,now)||!fits(slot,original)){v.sendMessage("Emplacement d’armure incompatible.");return;}
+        Bukkit.getScheduler().runTask(this,()->{
+            if(v.getOpenInventory().getTopInventory().getHolder()!=h||!available(v,h)||!editable(v))return;
+            if(!java.util.Objects.equals(original,readSlot(v,h,src))||!java.util.Objects.equals(now,readSlot(v,h,slot))){
+                v.sendMessage("Inventaire modifié entre les clics. Recommence.");refreshInspect(v,top,h);return;
+            }
+            writeSlot(v,h,src,now);writeSlot(v,h,slot,original);
+            if(h.bot!=null&&!features.displays.persistBot(h.bot)){
+                writeSlot(v,h,slot,now);writeSlot(v,h,src,original);
+                v.sendMessage("Échec de sauvegarde. Déplacement annulé.");
+            }else getLogger().info("invsee "+v.getName()+" cible="+h.targetId+" cases="+src+"/"+slot+" objet="+original.getType()+" x"+original.getAmount());
+            refreshInspect(v,top,h);v.updateInventory();
+            if(h.bot==null)Bukkit.getPlayer(h.targetId).updateInventory();
+        });
     }
 
     public boolean resetAuthAccount(String playerName){return auth!=null&&auth.resetAccount(playerName);}

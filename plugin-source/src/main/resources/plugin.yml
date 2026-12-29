@@ -1,5 +1,5 @@
 name: LarpersCoin
-version: 1.0.12
+version: 1.0.13
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
 api-version: '26.4'
@@ -23,7 +23,7 @@ commands:
     usage: /bed
   helps:
     description: Ouvre le guide des commandes joueur de Larry SMP
-    usage: /helps
+    usage: /helps [joueur|clan|quetes|economie|modo|admin]
   ram:
     description: Régler la mémoire maximale de ce serveur Paper au prochain démarrage
     usage: /ram [GiB]
@@ -80,7 +80,7 @@ commands:
     usage: /lottery [menu|buy <1-1000>|start [minutes]|draw]
   clan:
     description: Système de clans
-    usage: /clan <create|invite|join|leave|transfer|disband|role|bank|top|allies|level|chest|audit|stats|leaderboard|skills|help>
+    usage: /clan <quests|create|invite|join|leave|transfer|disband|role|bank|top|allies|level|chest|audit|stats|leaderboard|skills|help>
   quest:
     description: Quêtes quotidiennes
     aliases: [quests]
@@ -102,7 +102,7 @@ commands:
     description: Invisibilité du staff
     permission: larpers.staff
   invsee:
-    description: Voir l'inventaire d'un joueur
+    description: Inventaire joueur ou bot, édition admin en deux clics
     permission: larpers.staff
   freeze:
     description: Immobiliser un joueur

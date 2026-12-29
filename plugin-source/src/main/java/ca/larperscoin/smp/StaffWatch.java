@@ -117,6 +117,8 @@ final class StaffWatch implements Listener, CommandExecutor {
             "§2Entrer en service§r\n\nSur le SMP, /modo garde ta position, ton armure, ta main gauche et ton inventaire. Tu passes en spectateur avec le vanish actif.\n\n/admin ouvre ton menu.",
             "§2Observer§r\n\n/tp Alex te rapproche du joueur connecté. Sur Java, les coordonnées sont masquées dans F3. Les admins peuvent consulter le journal des visites.",
             "§2Outils en service§r\n\n/vanish change ta visibilité.\n/staffchat <message> parle au staff.\n/helps ouvre le guide joueur.",
+            "§2Inventaire§r\n\n/invsee Alex permet de consulter les objets du joueur hors surveillance. Les modifications sont réservées aux admins hors service.",
+            "§2Aide rapide§r\n\n/helps modo : ce livre.\n/helps clan : règles du clan.\n/helps quetes : objectifs.\n/helps economie : commerce.",
             "§2Immobiliser§r\n\n/freeze Alex bloque ses déplacements. Retape /freeze Alex pour le libérer.\n\nLibère le joueur à la fin de la vérification.",
             "§2Lire les alertes§r\n\n/ac alerts active ou coupe tes alertes.\n/ac info Alex montre son compteur.\n/ac log montre les alertes récentes.\n/ac top affiche le classement.\n/ac status affiche l’état.",
             "§2Modérer le chat§r\n\n/mute Alex spam coupe son chat public. Exemple temporaire : /mute Alex 30m spam. Les admins peuvent sanctionner un compte hors ligne.\n/unmute Alex lui rend la parole, même hors ligne.\n/kick Alex <raison> le déconnecte du SMP.",
