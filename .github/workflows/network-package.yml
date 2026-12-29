@@ -614,9 +614,10 @@ jobs:
           mkdir -p "$dst"
           script="$PWD/plugin-source/tools/education-pack.cjs"
           work="$(mktemp -d)"
-          (cd "$work" && node "$script" && zip -q -r "$dst/Larry-Givre.mcpack" manifest.json textures)
+          (cd "$work" && node "$script" && zip -q -r "$dst/Larry-Givre.mcpack" manifest.json textures entity)
           unzip -tq "$dst/Larry-Givre.mcpack"
-          test "$(find "$work/textures" -name '*.png' | wc -l)" -eq 7
+          test "$(find "$work/textures" -name '*.png' | wc -l)" -eq 13
+          unzip -p "$dst/Larry-Givre.mcpack" entity/snowball.entity.json | jq -e '."minecraft:client_entity".description.geometry.default == "geometry.item_sprite"'
           cmp "$root/SMP/plugins/LarpersCoin.jar" "$root/Lobby/plugins/LarpersCoin.jar"
           packs=Velocity/plugins/Geyser-Velocity/packs
           mkdir -p "$root/$packs" "Update/$packs"
@@ -645,7 +646,7 @@ jobs:
           Mise à jour : fusionner le dossier Velocity fourni avec celui du réseau, puis redémarrer Velocity.
           Ne pas remplacer les configurations, les clés ou les mondes. Rejoindre Education sur 19133.
           Retirer le fichier du dossier packs puis relancer pour revenir aux textures normales.
-          Effet global dans ce pack : les vrais zombies adultes, cristaux et éclats d'améthyste et boules de neige changent aussi.
+          Effet global dans ce pack : les stalactites ordinaires, zombies adultes, cristaux et éclats d'améthyste et boules de neige changent aussi.
           Il ne crée aucun nouveau bloc ni comportement et ne modifie pas les inventaires.
           GUIDE
           mkdir -p Update
@@ -676,6 +677,13 @@ jobs:
           test "$(stat -c %X "$pack")" -gt "$before"
           if grep -Ei '(error|invalid|failed).*Larry-Givre' edu.log; then exit 1; fi
           echo 'PASS Education proxy read Larry-Givre.mcpack'
+
+      - name: Publier le pack seul
+        uses: actions/upload-artifact@v4
+        with:
+          name: Larry-Givre-1.1
+          path: package/LarrySMP-Network/Velocity/plugins/Geyser-Velocity/packs/Larry-Givre.mcpack
+          if-no-files-found: error
 
       - name: Publier la mise a jour legere
         uses: actions/upload-artifact@v4
