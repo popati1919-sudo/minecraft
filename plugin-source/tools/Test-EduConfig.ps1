@@ -20,12 +20,12 @@ function New-Fixture {
 function Assert-Configured {
     param([string]$Root)
     $flood = [IO.File]::ReadAllText("$Root/Velocity/plugins/floodgate/config.yml")
-    if ([regex]::Matches($flood, '(?m)^send-floodgate-data:[ \t]*true$').Count -ne 1) { throw "Floodgate option incorrecte dans $Root." }
+    if ([regex]::Matches($flood, '(?m)^send-floodgate-data:[ \t]*true\r?$').Count -ne 1) { throw "Floodgate option incorrecte dans $Root." }
     if ([regex]::Matches($flood, '(?m)^send-floodgate-data:').Count -ne 1) { throw "Cle Floodgate dupliquee dans $Root." }
     $geyser = [IO.File]::ReadAllText("$Root/Velocity/plugins/Geyser-Velocity/config.yml")
     if ($geyser -cnotmatch '(?m)^  bedrock:\r?\n    port: 19134\r?$') { throw 'Nested bedrock modified.' }
-    if ([regex]::Matches($geyser, '(?m)^  port:[ \t]*19132$').Count -ne 1) { throw "Port Geyser incorrect dans $Root." }
-    if ($geyser -notmatch '(?m)^  auth-type:[ \t]*floodgate$') { throw "Auth-type Geyser incorrect dans $Root." }
+    if ([regex]::Matches($geyser, '(?m)^  port:[ \t]*19132\r?$').Count -ne 1) { throw "Port Geyser incorrect dans $Root." }
+    if ($geyser -notmatch '(?m)^  auth-type:[ \t]*floodgate\r?$') { throw "Auth-type Geyser incorrect dans $Root." }
     $sourceHash = (Get-FileHash "$Root/Velocity/plugins/floodgate/key.pem" -Algorithm SHA256).Hash
     foreach ($server in 'Lobby','SMP') {
         $backendKey = "$Root/$server/plugins/floodgate/key.pem"
@@ -46,6 +46,16 @@ try {
     Assert-Configured -Root $fixture
     if ((Get-FileHash "$fixture/Velocity/plugins/floodgate/key.pem" -Algorithm SHA256).Hash -ne $sourceHash) { throw 'Une seconde execution a modifie la cle du proxy.' }
 
+    foreach ($eol in @("`r`n", "`n")) {
+        $caseRoot = $fixture + '-eol-' + $eol.Length
+        $fallbackRoots += $caseRoot
+        $body = @('key-file-name: key.pem','metrics:','  enabled: true','config-version: 4','send-floodgate-data: true','') -join $eol
+        New-Fixture -Root $caseRoot -FloodgateConfig $body
+        & $source -Reseau $caseRoot
+        Assert-Configured -Root $caseRoot
+        if ([IO.File]::ReadAllText("$caseRoot/Velocity/plugins/floodgate/config.yml") -cne $body) { throw 'Floodgate line endings changed.' }
+    }
+    Write-Host 'PASS: Floodgate v4 with CRLF and LF final lines'
     $fixtureMissing = $fixture + '-missing'
     New-Fixture -Root $fixtureMissing -FloodgateConfig "username-prefix: '.'"
     & $source -Reseau $fixtureMissing
