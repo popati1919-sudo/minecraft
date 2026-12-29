@@ -116,23 +116,21 @@ $nextGeyser = Set-YamlScalar -Body $nextGeyser -Section 'remote' -Key 'auth-type
 # Replace root-level entries directly; do not rely on line splitting for files without a final newline.
 $nextFloodgate = [regex]::Replace($floodgateBody, '(?m)^send-floodgate-data[ \t]*:[^\r\n]*(?:\r?\n|$)', '')
 $floodgateNewline = if ($floodgateBody.Contains(([string][char]13 + [char]10))) { [string][char]13 + [char]10 } else { [string][char]10 }
-$nextFloodgate = $nextFloodgate.TrimEnd([char]13, [char]10) + $floodgateNewline + 'send-floodgate-data: true' + $floodgateNewline
+$nextFloodgate = $nextFloodgate.TrimEnd([char]13, [char]10) + $floodgateNewline + 'send-floodgate-data: false' + $floodgateNewline
 
 $targets = @()
 foreach ($server in @('Lobby', 'SMP')) {
     $backendPlugins = Join-Path $root "$server/plugins"
     if (-not (Test-Path -LiteralPath $backendPlugins -PathType Container)) { throw "Dossier plugins du backend absent : $backendPlugins" }
-    $targets += [pscustomobject]@{ Server = $server; Config = Join-Path $backendPlugins 'floodgate/config.yml'; Key = Join-Path $backendPlugins 'floodgate/key.pem' }
+    $legacy = Join-Path $backendPlugins 'edufloodgate-paper.jar'
+    if (Test-Path -LiteralPath $legacy -PathType Leaf) {
+        $targets += [pscustomobject]@{ Server = $server; Jar = $legacy }
+    }
 }
 $backup = Join-Path $root ('Sauvegardes/Edu-config-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($backup) | Out-Null
 Copy-Item -LiteralPath $geyserPath -Destination (Join-Path $backup 'geyser-config.yml')
 Copy-Item -LiteralPath $floodgatePath -Destination (Join-Path $backup 'floodgate-config.yml')
-Copy-Item -LiteralPath $keyPath -Destination (Join-Path $backup 'velocity-key.pem')
-foreach ($target in $targets) {
-    if (Test-Path -LiteralPath $target.Config) { Copy-Item -LiteralPath $target.Config -Destination (Join-Path $backup ($target.Server + '-floodgate-config.yml')) }
-    if (Test-Path -LiteralPath $target.Key) { Copy-Item -LiteralPath $target.Key -Destination (Join-Path $backup ($target.Server + '-key.pem')) }
-}
 $utf8 = [System.Text.UTF8Encoding]::new($false)
 function Write-ConfigAtomically {
     param([string]$Path,[string]$Body)
@@ -143,23 +141,19 @@ function Write-ConfigAtomically {
 try {
     if ($geyserBody -cne $nextGeyser) { Write-ConfigAtomically -Path $geyserPath -Body $nextGeyser }
     if ($floodgateBody -cne $nextFloodgate) { Write-ConfigAtomically -Path $floodgatePath -Body $nextFloodgate }
-    $expectedHash = (Get-FileHash -LiteralPath $keyPath -Algorithm SHA256).Hash
     foreach ($target in $targets) {
-        [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target.Key)) | Out-Null
-        if (-not (Test-Path -LiteralPath $target.Key) -or (Get-FileHash -LiteralPath $target.Key -Algorithm SHA256).Hash -ne $expectedHash) {
-            Copy-Item -LiteralPath $keyPath -Destination $target.Key -Force
-        }
-        if ((Get-FileHash -LiteralPath $target.Key -Algorithm SHA256).Hash -ne $expectedHash) { throw "La cle EduFloodgate copiee sur $($target.Server) ne correspond pas a celle de Velocity." }
+        Move-Item -LiteralPath $target.Jar -Destination (Join-Path $backup ($target.Server + '-edufloodgate-paper.jar'))
+        Write-Host "Ancien EduFloodgate Paper de $($target.Server) deplace dans $backup"
     }
     $entries = @([IO.File]::ReadAllLines($floodgatePath) | Where-Object { $_ -cmatch '^send-floodgate-data[ \t]*:' })
-    if ($entries.Count -ne 1 -or $entries[0] -cnotmatch '^send-floodgate-data[ \t]*:[ \t]*true[ \t]*$') {
-        throw "Verification finale echouee dans $floodgatePath : send-floodgate-data doit apparaitre une seule fois avec la valeur true. Entrees trouvees : $($entries.Count)."
+    if ($entries.Count -ne 1 -or $entries[0] -cnotmatch '^send-floodgate-data[ \t]*:[ \t]*false[ \t]*$') {
+        throw "Verification finale echouee dans $floodgatePath : send-floodgate-data doit apparaitre une seule fois avec la valeur false. Entrees trouvees : $($entries.Count)."
     }
 }
 catch { Write-Warning "Configuration interrompue. Les fichiers precedents sont sauvegardes dans : $backup"; throw }
 Write-Host 'Configuration Geyser/EduFloodgate terminee.'
 Write-Host 'Bedrock : UDP 19132 ; remote.auth-type : floodgate.'
-Write-Host 'EduFloodgate : send-floodgate-data: true (une seule entree).'
-Write-Host 'Cle privee EduFloodgate identique sur Velocity, Lobby et SMP (SHA256 verifie).'
+Write-Host 'EduFloodgate : send-floodgate-data: false (une seule entree).'
+Write-Host 'EduFloodgate actif sur Velocity uniquement.'
 Write-Host "Sauvegarde : $backup"
 Write-Host 'Redemarre Lobby, SMP et Velocity. La connexion Education doit encore etre testee en jeu.'
