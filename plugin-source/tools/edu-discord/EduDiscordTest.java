@@ -40,10 +40,13 @@ public class EduDiscordTest {
             d.endpoint=url;
             var c=new EduDiscord.Code("a",names,"https://example.invalid/");
             d.sync(c,"poll");d.sync(c,"poll");
+            var changed=new EduDiscord.Code("a",new String[]{"Agent","Book","WaterBucket","Llama"},c.link());
+            d.sync(changed,"poll");
+            d.sync(c,"poll");
             d=new EduDiscord(null,dir,null);d.load();d.endpoint=url;
             d.sync(c,"poll");replies.add(404);d.sync(c,"poll");
             d.sync(c,"recreate");
-            assert calls.equals(List.of("POST","GET","PATCH","GET","POST","GET","DELETE","POST")):calls;
+            assert calls.equals(List.of("POST","GET","PATCH","PATCH","PATCH","GET","POST","GET","DELETE","POST")):calls;
             for(int n:new int[]{503,429}){
                 replies.add(n);
                 try{d.sync(c,"update");throw new AssertionError();}catch(EduDiscord.Problem expected){}

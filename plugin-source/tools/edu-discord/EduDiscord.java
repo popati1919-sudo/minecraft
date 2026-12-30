@@ -46,7 +46,7 @@ public final class EduDiscord implements SimpleCommand {
         cm.register(cm.metaBuilder("edudiscord").plugin(this).build(),this);
         worker.execute(()->run("reload",null,new String[0]));
         worker.scheduleWithFixedDelay(()->{
-            if(!probe)try{accounts();probe=true;log.info("Extension Education accessible en lecture.");}catch(Exception ignored){if(Boolean.getBoolean("larry.edu.probe"))log.warn("Lecture extension : "+ignored.getClass().getSimpleName());}
+            if(!probe&&(ready||Boolean.getBoolean("larry.edu.probe")))try{accounts();probe=true;log.info("Extension Education accessible en lecture.");}catch(Exception ignored){if(Boolean.getBoolean("larry.edu.probe"))log.warn("Lecture extension : "+ignored.getClass().getSimpleName());}
             if(ready&&System.currentTimeMillis()>=Math.max(nextCheck,blockedUntil))run("poll",null,new String[0]);
         },2,2,TimeUnit.SECONDS);
     }
@@ -105,6 +105,17 @@ public final class EduDiscord implements SimpleCommand {
         Class<?> impl=plugin.getClass().getClassLoader().loadClass("org.geysermc.geyser.GeyserImpl");
         var manager=impl.getMethod("extensionManager").invoke(impl.getMethod("getInstance").invoke(null));
         Object ext=manager.getClass().getMethod("extension",String.class).invoke(manager,"edu");
+        if(!probe){
+            var loader=ext.getClass().getClassLoader();
+            var api=loader.loadClass("org.geysermc.extension.edugeyser.DiscoveryClient");
+            var symbols=api.getDeclaredField("CODE_SYMBOLS");
+            symbols.setAccessible(true);
+            if(!Arrays.equals(ICONS,(String[])symbols.get(null)))throw new Problem("Table de symboles EduGeyser incompatible.");
+            api.getDeclaredMethod("createShareLink",String.class);
+            api.getDeclaredMethod("parseJoinCode",String.class);
+            var account=loader.loadClass("org.geysermc.extension.edugeyser.JoinCodeAccount");
+            for(String f:List.of("active","tenantId","passcode","humanReadableCode"))account.getDeclaredField(f);
+        }
         return (Collection<?>)read(read(ext,"joinCodeManager"),"accounts");
     }
     record Code(String key,String[] names,String link){}
@@ -193,7 +204,12 @@ public final class EduDiscord implements SimpleCommand {
         }
         boolean post=method.equals("POST");
         if(post){state.setProperty(code.key(),"pending");save();}
-        var response=http.send(b.method(method,data).build(),HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response;
+        try{response=http.send(b.method(method,data).build(),HttpResponse.BodyHandlers.ofString());}
+        catch(java.net.ConnectException|java.net.http.HttpConnectTimeoutException e){
+            if(post){state.remove(code.key());save();}
+            throw new Problem("Connexion à Discord impossible. Nouvelle tentative prévue.");
+        }
         var result=json(response.body());int httpCode=response.statusCode();
         if(response.headers().firstValue("X-RateLimit-Remaining").orElse("").equals("0"))
             delay(Double.parseDouble(response.headers().firstValue("X-RateLimit-Reset-After").orElse("2")));
@@ -247,7 +263,7 @@ public final class EduDiscord implements SimpleCommand {
     void run(String op,CommandSource sender,String[] args){
         String previous=status;
         try{
-            if(op.equals("reload"))load();
+            if(op.equals("reload")){probe=false;load();}
             else if(!ready)status="Synchronisation inactive. Vérifie config.yml puis recharge.";
             else if(op.equals("test")){
                 for(String icon:ICONS)icon(icon);
