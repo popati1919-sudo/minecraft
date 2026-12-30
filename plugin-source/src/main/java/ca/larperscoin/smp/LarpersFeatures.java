@@ -326,7 +326,15 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }else{
             holder.clanIdentity=clanBankId(own);
             int cap=AntiDuplication.capacity(chestLevel(own));
-            inv.setItem(10,item(Material.BOOK,"Informations",clanDisplay(own),"Niveau "+db.getInt(clanPath(own)+".level",1)));
+            String clanRoot=clanPath(own);
+            int level=Math.max(1,db.getInt(clanRoot+".level",1));
+            long target=100L*level;
+            long xp=Math.max(0L,db.getLong(clanRoot+".xp",0));
+            inv.setItem(10,item(Material.BOOK,"Informations",clanDisplay(own),
+                "§fNiveau du clan : §e"+level,
+                "§bXP : "+xp+" / "+target+" §7("+Math.min(100L,xp*100L/target)+" %)",
+                level>=1_000_000?"§aNiveau maximum":"§aEncore "+Math.max(0L,target-xp)+" XP pour le niveau "+(level+1),
+                "§7Points disponibles : "+skillPoints(own)));
             inv.setItem(11,item(Material.ENCHANTED_BOOK,"Compétences",skillPoints(own)+" point(s) disponibles","6 compétences, 5 niveaux"));
             inv.setItem(12,item(Material.GOLD_INGOT,"Banque",formatShopPrice(clanBank(own))+" Larry","Voir les commandes de banque"));
             inv.setItem(14,item(Material.CHEST,"Coffre partagé",cap+"/54 places"));

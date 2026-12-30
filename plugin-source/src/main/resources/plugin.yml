@@ -1,5 +1,5 @@
 name: LarpersCoin
-version: 1.0.16
+version: 1.0.17
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
 api-version: '26.4'
