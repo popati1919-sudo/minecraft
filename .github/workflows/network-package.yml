@@ -643,6 +643,10 @@ jobs:
           jq -e '.texture_data | length == 5' "$work/textures/terrain_texture.json"
           (cd "$work" && node -e "const b=require('fs').readFileSync('textures/entity/zombie/zombie.png');require('assert')(b.readUInt32BE(16)===64 && b.readUInt32BE(20)===32)")
           cmp "$root/SMP/plugins/LarpersCoin.jar" "$root/Lobby/plugins/LarpersCoin.jar"
+          join=Velocity/plugins/Geyser-Velocity/extensions/edu/joincode_config.yml
+          install -Dm644 plugin-source/tools/edu-discord/joincode_config.yml "$root/$join"
+          install -Dm644 plugin-source/tools/edu-discord/joincode_config.yml "Update/$join"
+          cmp "$root/$join" "Update/$join"
           packs=Velocity/plugins/Geyser-Velocity/packs
           mkdir -p "$root/$packs" "Update/$packs"
           cp "$dst/Larry-Givre.mcpack" "$root/$packs/"
@@ -726,6 +730,7 @@ jobs:
           done
           sleep 2
           for i in {1..15}; do grep -q 'Extension Education accessible' edu.log && break; sleep 1; done
+          cmp "$src/plugins/Geyser-Velocity/extensions/edu/joincode_config.yml" plugins/Geyser-Velocity/extensions/edu/joincode_config.yml
           tail -25 edu.log
           grep 'Extension Education accessible' edu.log
           test "$(stat -c %X "$pack")" -gt "$before"
