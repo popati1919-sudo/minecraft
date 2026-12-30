@@ -221,7 +221,7 @@ jobs:
           classes=$(mktemp -d)
           src=plugin-source/tools/edu-discord
           javac -proc:none -cp "$api" -d "$classes" "$src/EduDiscord.java"
-          echo '{"id":"edudiscord","name":"EduDiscord","version":"1.0.0","main":"ca.larperscoin.edu.EduDiscord","authors":["Larry SMP"],"dependencies":[{"id":"geyser","optional":true}]}' > "$classes/velocity-plugin.json"
+          echo '{"id":"edudiscord","name":"EduDiscord","version":"1.0.1","main":"ca.larperscoin.edu.EduDiscord","authors":["Larry SMP"],"dependencies":[{"id":"geyser","optional":true}]}' > "$classes/velocity-plugin.json"
           cp "$src/config.yml" "$classes/"
           jar cf "$root/Velocity/plugins/EduDiscord.jar" -C "$classes" .
           javac -proc:none -cp "$api:$classes" -d "$classes" "$src/EduDiscordTest.java"

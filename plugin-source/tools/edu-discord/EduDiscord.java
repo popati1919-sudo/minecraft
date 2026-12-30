@@ -1,6 +1,7 @@
 package ca.larperscoin.edu;
 
 import com.google.inject.Inject;
+import com.velocitypowered.api.event.player.ServerConnectedEvent;
 import com.google.gson.*;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ConsoleCommandSource;
@@ -42,14 +43,55 @@ public final class EduDiscord implements SimpleCommand {
     @Inject public EduDiscord(ProxyServer server,@DataDirectory Path dir,Logger log){
         this.server=server;this.dir=dir;this.log=log;
     }
+    String lastCodes="";
+    boolean joinPending;
+    long lastJoinRefresh;
+    @Subscribe public void connected(ServerConnectedEvent event){
+        if(event.getPreviousServer().isPresent())return;
+        var player=event.getPlayer();
+        String expected="education:"+player.getUniqueId();
+        if(player.getGameProfileProperties().stream().anyMatch(p->
+            "larry_edition".equals(p.getName())&&expected.equals(p.getValue())))
+            worker.execute(()->joinPending=true);
+    }
+    static String fingerprint(Collection<Code> codes)throws Exception{
+        List<String> keys=new ArrayList<>();
+        for(Code c:codes)keys.add(c.key()+"="+c.link());
+        Collections.sort(keys);
+        return hash(String.join("\n",keys).getBytes(StandardCharsets.UTF_8));
+    }
+    void check(){
+        long now=System.currentTimeMillis();
+        if(!ready&&!Boolean.getBoolean("larry.edu.probe")||now<blockedUntil)return;
+        try{
+            var list=accounts();
+            if(!probe){probe=true;log.info("Extension Education accessible en lecture.");}
+            if(!ready)return;
+            List<Code> codes=new ArrayList<>();
+            for(Object account:list){
+                Code c=decode(account);
+                if(c!=null)codes.add(c);
+            }
+            String current=fingerprint(codes);
+            boolean joined=joinPending&&now-lastJoinRefresh>=10000&&!codes.isEmpty();
+            if(joined||now>=nextCheck||!current.equals(lastCodes)){
+                run(joined?"update":"poll",null,new String[0]);
+                if(failures==0){
+                    lastCodes=current;
+                    if(joined){joinPending=false;lastJoinRefresh=now;}
+                }
+            }
+        }catch(Exception unavailable){
+            probe=false;
+            status="En attente d’EduGeyser. Nouvelle vérification automatique.";
+            if(flag("debug"))log.info(status+" "+unavailable.getClass().getSimpleName());
+        }
+    }
     @Subscribe public void init(ProxyInitializeEvent event){
         var cm=server.getCommandManager();
         cm.register(cm.metaBuilder("edudiscord").plugin(this).build(),this);
         worker.execute(()->run("reload",null,new String[0]));
-        worker.scheduleWithFixedDelay(()->{
-            if(!probe&&(ready||Boolean.getBoolean("larry.edu.probe")))try{accounts();probe=true;log.info("Extension Education accessible en lecture.");}catch(Exception ignored){if(Boolean.getBoolean("larry.edu.probe"))log.warn("Lecture extension : "+ignored.getClass().getSimpleName());}
-            if(ready&&System.currentTimeMillis()>=Math.max(nextCheck,blockedUntil))run("poll",null,new String[0]);
-        },2,2,TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(this::check,2,2,TimeUnit.SECONDS);
     }
     @Subscribe public void stop(ProxyShutdownEvent event){worker.shutdownNow();}
     public boolean hasPermission(Invocation i){return i.source() instanceof ConsoleCommandSource || i.source().hasPermission("larrysmp.edudiscord.admin");}
