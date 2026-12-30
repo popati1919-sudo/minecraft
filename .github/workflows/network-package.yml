@@ -457,7 +457,8 @@ jobs:
           cp plugin-source/tools/VERIFIER-PORTS-RESEAU.ps1 "$ROOT/"
           cp plugin-source/tools/MAJ-PLUGIN.ps1 "$ROOT/"
           bat_count=$(find "$ROOT" -maxdepth 1 -type f -iname '*.bat' | wc -l)
-          test "$bat_count" -eq 4 || { echo "Le package doit contenir exactement 4 BAT racine; trouve: $bat_count"; exit 1; }
+          test -s "$ROOT/ARRETER-TOUT.bat"
+          test "$bat_count" -eq 5 || { echo "Le package doit contenir exactement 5 BAT racine; trouve: $bat_count"; exit 1; }
 
           cat > "$ROOT/LISEZ-MOI.txt" <<'EOF'
           LARRY SMP - RESEAU COMPLET
