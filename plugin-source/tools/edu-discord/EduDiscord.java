@@ -3,6 +3,7 @@ package ca.larperscoin.edu;
 import com.google.inject.Inject;
 import com.google.gson.*;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.ConsoleCommandSource;
 import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.command.*;
 import com.velocitypowered.api.event.Subscribe;
