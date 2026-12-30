@@ -120,6 +120,13 @@ final class LarpersAuth implements Listener {
         queue=network?new NetworkQueue(plugin,sharedQueue,lobby,this::isAuthenticated,this::transferToSmp):null;
         Bukkit.getPluginManager().registerEvents(this, plugin);
         Bukkit.getScheduler().runTaskTimer(plugin, this::enforceRevokedAccounts, 20L, 20L);
+        Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+            for (UUID id : java.util.List.copyOf(loginPrompts)) {
+                Player player = Bukkit.getPlayer(id);
+                if (player == null || !player.isOnline() || isAuthenticated(player)) loginPrompts.remove(id);
+                else if (accountsReadable) displayLoginPrompt(player);
+            }
+        }, 40L, 40L);
     }
 
     private void reloadAccounts() {
@@ -166,7 +173,17 @@ final class LarpersAuth implements Listener {
         if(plugin.getConfig().getBoolean("network.auth-only",false)&&!authenticated.containsKey(player.getUniqueId()))joinLocations.put(player.getUniqueId(),player.getLocation().clone());
     }
 
+    private final java.util.Set<UUID> loginPrompts = new java.util.HashSet<>();
+
+    private void displayLoginPrompt(Player player) {
+        boolean registered = accounts.contains(accountPath(player.getName()) + ".hash");
+        player.sendTitle(ChatColor.GOLD + (registered ? "Connexion" : "Inscription"),
+                ChatColor.YELLOW + (registered ? "/login " : "/register ") + ChatColor.WHITE + "<motdepasse>",
+                0, 80, 0);
+    }
+
     void handleJoin(Player player) {
+        loginPrompts.remove(player.getUniqueId());
         reloadAccounts();
         authenticated.remove(player.getUniqueId());
         boolean mustReRegister = accounts.getLong("revoked." + player.getName().toLowerCase(Locale.ROOT), 0L) > 0L;
@@ -202,6 +219,8 @@ final class LarpersAuth implements Listener {
                 player.sendMessage(ChatColor.GREEN + "Reconnu automatiquement depuis cette adresse IP.");
                 return;
             }
+            loginPrompts.add(player.getUniqueId());
+            displayLoginPrompt(player);
             if (accounts.contains(path + ".hash")) {
                 player.sendMessage(ChatColor.RED + "Connecte-toi avec /login <motdepasse>.");
             } else {
@@ -298,6 +317,7 @@ final class LarpersAuth implements Listener {
         if(!player.isOnline()||!accountsReadable)return;
         if(plugin instanceof LarpersCoin core&&!core.recoverAuthenticated(player)){player.kickPlayer("Transaction en attente : contacte un administrateur.");return;}
         authenticated.put(player.getUniqueId(), true);
+        if (loginPrompts.remove(player.getUniqueId())) player.resetTitle();
         if(plugin instanceof LarpersCoin core)core.routeNewPlayerToSpawn(player);
         joinLocations.remove(player.getUniqueId());
         attempts.remove(player.getUniqueId());
@@ -466,6 +486,7 @@ final class LarpersAuth implements Listener {
 
     @EventHandler public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
+        loginPrompts.remove(id);
         authenticated.remove(id); joinLocations.remove(id); sessionJoinedAt.remove(id);
     }
 
