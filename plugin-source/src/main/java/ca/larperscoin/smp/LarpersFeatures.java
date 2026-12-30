@@ -327,11 +327,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             holder.clanIdentity=clanBankId(own);
             int cap=AntiDuplication.capacity(chestLevel(own));
             inv.setItem(10,item(Material.BOOK,"Informations",clanDisplay(own),"Niveau "+db.getInt(clanPath(own)+".level",1)));
-            inv.setItem(11,item(Material.ENCHANTED_BOOK,"Compétences",skillPoints(own)+" point(s) disponibles","12 compétences, 5 niveaux"));
+            inv.setItem(11,item(Material.ENCHANTED_BOOK,"Compétences",skillPoints(own)+" point(s) disponibles","6 compétences, 5 niveaux"));
             inv.setItem(12,item(Material.GOLD_INGOT,"Banque",formatShopPrice(clanBank(own))+" Larry","Voir les commandes de banque"));
             inv.setItem(14,item(Material.CHEST,"Coffre partagé",cap+"/54 places"));
             inv.setItem(15,item(Material.ANVIL,"Améliorer le coffre",cap==54?"Capacité maximale":"Prochain palier : "+formatShopPrice(chestUpgradePrice(own))+" Larry","Confirmation avant paiement"));
-            inv.setItem(21,item(Material.WRITABLE_BOOK,"Quêtes collectives","Progression et récompense de points"));
+            inv.setItem(21,item(Material.WRITABLE_BOOK,"Quête de la semaine","Progression et récompense de points"));
             inv.setItem(23,item(Material.NAME_TAG,"Couleurs du clan","Couleurs disponibles avec Prestige"));
         }
         p.openInventory(inv);
@@ -347,17 +347,17 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Banque§r\n\n/clan bank : solde.\n/clan bank deposit 100\nDépose 100 Larry.\n/clan bank withdraw 100\nRetire 100 Larry (chef ou officier).\nTrésorier augmente le plafond.",
             "§2Coffre partagé§r\n\nDans /clan, clique le coffre. Clic gauche sur une pile de ton inventaire pour déposer, sur le coffre pour retirer.\nUn utilisateur à la fois.\n/clan audit : journal.",
             "§2Améliorer le coffre§r\n\nClique sur l’enclume dans /clan. Le prix et les places sont affichés avant confirmation.\nLe paiement utilise ton solde. Entrepôt ajoute aussi des places. Max. 54.",
-            "§2Compétences§r\n\n/clan > Compétences.\n1 point par niveau gagné. Une quête collective rapporte 2 points.\n12 compétences, 5 rangs. Chaque rang coûte 1 point. Le chef confirme l’achat.",
+            "§2Compétences§r\n\n/clan > Compétences.\n1 point par niveau gagné. Une quête collective rapporte 2 points.\n6 compétences, 5 rangs. Chaque rang coûte 1 point. Le chef confirme l’achat.",
             "§2Économie et stockage§r\n\nMarchand : -0,5 point de taxe shop par rang.\nTrésorier : +1 million Larry de plafond.\nEntrepôt : +1 palier de coffre, jusqu’à 54.",
-            "§2Ressources§r\n\nMineur, Bûcheron, Agriculteur, Pêcheur : +10 % XP de clan par rang, sur leurs activités.\nAucun bonus de drops ni duplication d’objets.",
-            "§2Combat et social§r\n\nGuerrier : +10 % XP PvP admissible par rang.\nRecruteur : +5 membres.\nDiplomate : +2 alliances.\nPrestige : +1 couleur.",
-            "§2Quêtes collectives§r\n\nClique le livre des quêtes dans /clan. Les objectifs changent chaque semaine. Terminez 3 objectifs dont un étoilé pour gagner 2 points.\nQuêtes : +1 choix par rang.",
-            "§2Quêtes • participation§r\n\n/clan quests ou /clan skills quests. Survole les icônes pour connaître les actions et la progression. 3 choix de base, jusqu’à 8.",
+            "§2Gagner des points§r\n\n+1 par niveau du clan. Casse des blocs naturels, récolte, pêche ou tue des créatures.\n+2 pour la quête de la semaine.\n/clan info : ton solde.",
+            "§2Vie du clan§r\n\nRecruteur : +5 membres.\nDiplomate : +2 alliances.\nPrestige : +1 couleur.",
+            "§2Quête du lundi§r\n\nUne seule mission tirée au sort par clan. Elle reste fixe jusqu’au lundi suivant, même si un joueur arrive ou quitte le clan.",
+            "§2Participation§r\n\n/clan quests\nSurvole la mission pour voir la consigne et le reste à faire. Tous les membres en survie contribuent. Les points sont automatiques.",
             "§2Quêtes • exemples§r\n\nTonds des moutons, fais naître des animaux ou enchante à la table. Pour le miel, prends une fiole vide et vise une ruche pleine.",
             "§2Quêtes • conditions§r\n\nLa semaine débute le lundi. Mine les blocs naturels à la pioche. Pour les bûches, utilise une hache. Les alliés et les duels répétés ne comptent pas.",
             "§2Alliances et couleurs§r\n\n/clan allies : liste.\n/clan allies request <clan>\n/clan allies accept <clan>\n/clan allies remove <clan>\nLe chef choisit une couleur dans le menu du clan."
         ));
-        book.setItemMeta(meta);p.openBook(book);
+        GuideIndex.prepend(meta);book.setItemMeta(meta);p.openBook(book);
     }
     private boolean clanMenuValid(Player p,LarryMenuHolder holder,String clan){
         return core.isEconomyPlayer(p)&&clan!=null&&clan.equals(clanOf(p.getUniqueId()))&&ClanSkills.sameClan(holder.clanIdentity,clanBankId(clan));
@@ -854,10 +854,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private void showPlayerGuide(CommandSender sender,String topic){
         List<String> pages=List.of(
             "§2Larry SMP§r\n\n/helps : ce guide\n/register <mdp> : créer ton compte\n/login <mdp> : connexion\n\nAu lobby, utilise la boussole pour rejoindre le SMP.\n/help : commandes disponibles sur ce serveur.",
-            "§2Sommaire§r\n\n/helps economie\nPrix, ventes, échanges.\n/helps quetes\nObjectifs et gains.\n/helps clan\nGérer ton équipe.\n\nUtilise TAB après un espace pour les arguments.",
+            "§2Autres guides§r\n\n/helps economie\nPrix, ventes, échanges.\n/helps quetes\nObjectifs et gains.\n/helps clan\nGérer ton équipe.\n\nUtilise TAB après un espace pour les arguments.",
             "§2Quêtes du jour§r\n\n/quests : choisis un défi.\nCasse 20 blocs naturels, récolte 10 cultures mûres, tue 5 créatures ou pêche 3 prises.\n/quests claim : 100 Larry.",
             "§2Quêtes de la semaine§r\n\n75 blocs naturels, 30 cultures mûres, 20 créatures ou 10 prises. Un seul objectif suffit.\n/quests weekly claim : 400 Larry.",
-            "§2Quêtes de clan§r\n\n/clan quests : lis les consignes et le nombre restant. Tous les membres en survie contribuent. Trois défis dont un étoilé donnent 2 points par semaine.",
+            "§2Quête de clan§r\n\n/clan quests : une mission au hasard chaque semaine. Tous les membres en survie participent. Gain automatique : 2 points pour le clan.",
             "§2Succès§r\n\n/succes : parcours les catégories et consulte le prochain palier. Gains automatiques dès 250 Larry. /check indique la progression du chunk.",
             "§2Prix de revente§r\n\nLe prix affiché est brut. Les ressources faciles à produire ont un plafond, même transformées. Vérifie le montant net avant /sell all.",
             "§2Téléportation§r\n\n/spawn : point de départ\n/bed : ton lit de réapparition valide\n\nNe bouge pas pendant 5 secondes. /bed et /spawn partagent un délai de 30 secondes après chaque téléportation réussie. Pendant 20 secondes après un coup PvP, toutes les commandes sont bloquées. Se déconnecter pendant ce délai entraîne la mort.",
@@ -869,7 +869,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Loterie et quêtes§r\n\n/lottery menu ou /lottery pot\n/lottery buy <1-1000>\n/quest ou /quests\n/quests claim\n/quests weekly [claim]\n/succes ou /success\n/check : progrès du chunk",
             "§2Clans§r\n\n/clan : menu\n/clan help : livre du clan\n/clan create <nom>\n/clan join <nom>\n/clan leave\n/clan info, stats ou level\n/clan top ou leaderboard\n/clan allies : alliés",
             "§2Banque et coffre§r\n\n/clan bank : solde\n/clan bank deposit <montant>\n/clan chest : ouvrir\n/clan chest upgrade : agrandir\n\nChef ou officier :\n/clan bank withdraw <montant>\n/clan audit",
-            "§2Compétences du clan§r\n\n/clan skills ouvre les améliorations.\n/clan skills quests affiche les objectifs.\n/clan skills color <niveau> choisit une couleur débloquée.",
+            "§2Compétences du clan§r\n\n/clan skills ouvre les améliorations.\n/clan skills quests affiche la mission.\n/clan skills color <niveau> choisit une couleur débloquée.",
             "§2Gestion du clan§r\n\nChef ou officier :\n/clan invite <joueur>\n\nChef :\n/clan transfer <joueur>\n/clan role <joueur> <officer|member>\n/clan disband confirm",
             "§2Alliances du chef§r\n\n/clan allies request <clan>\n/clan allies accept <clan>\n/clan allies remove <clan>"
         );
@@ -878,14 +878,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
         meta.setTitle("Guide du joueur");meta.setAuthor("Larry SMP");
         var selected=new ArrayList<String>();
-        for(String page:pages)if(topic.equals("Accueil")||topic.equals("Quêtes")&&page.matches("(?s)§2(Quêtes|Succès|Loterie).*")||topic.equals("Économie")&&page.matches("(?s)§2(Argent|Boutique|Quantités|Hôtel|Échanges|Prix).*"))selected.add(page);
-        meta.setPages(selected);book.setItemMeta(meta);player.openBook(book);
+        for(String page:pages)if(topic.equals("Accueil")||topic.equals("Quêtes")&&page.matches("(?s)§2(Quêtes?|Succès|Loterie).*")||topic.equals("Économie")&&page.matches("(?s)§2(Argent|Boutique|Quantités|Hôtel|Échanges|Prix).*"))selected.add(page);
+        meta.setPages(selected);GuideIndex.prepend(meta);book.setItemMeta(meta);player.openBook(book);
     }
     private void openAdminGuide(Player p){
         ItemStack book=new ItemStack(Material.WRITTEN_BOOK);
         var meta=(org.bukkit.inventory.meta.BookMeta)book.getItemMeta();
         meta.setTitle("Guide administrateur");meta.setAuthor("Larry SMP");
-        meta.setPages(adminGuidePages());book.setItemMeta(meta);p.openBook(book);
+        meta.setPages(adminGuidePages());GuideIndex.prepend(meta);book.setItemMeta(meta);p.openBook(book);
     }
     private double idleIncreaseRate(){
         double rate=db.getDouble("market.idle-increase-percent",1.0);
@@ -1093,7 +1093,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
     }
 
-    private static final int[] SKILL_SLOTS={19,37,23,25,21,30,39,48,34,28,32,41};
+    private static final int[] SKILL_SLOTS={21,30,39,23,32,41};
     private static final String[] CLAN_OBJECTIVES={"blocks","kills","crops","fish","mining","wood","pvp","sheep-shorn","animals-bred","table-enchants","bow-kills","honey-bottled"};
     private static final long[] CLAN_GOALS={50000,5000,20000,1500,30000,10000,100,2000,750,300,1200,800};
     private static final String[] CLAN_GOAL_NAMES={"Blocs naturels","Créatures","Cultures mûres","Poissons","Blocs minés","Bûches","Duels admissibles","Laine de saison","Élevage","À la table","Tir de précision","Apiculture"};
@@ -1112,11 +1112,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         "Utilise une fiole sur une ruche pleine."
     };
     private static final Material[] CLAN_ICONS={Material.STONE,Material.ROTTEN_FLESH,Material.WHEAT,Material.FISHING_ROD,Material.IRON_PICKAXE,Material.IRON_AXE,Material.IRON_SWORD,Material.SHEARS,Material.CARROT,Material.ENCHANTING_TABLE,Material.BOW,Material.HONEY_BOTTLE};
-    private int questChoices(int rank){return Math.min(10,4+ClanSkills.questOptions(rank));}
-    private int skillRank(String clan,ClanSkills.Skill skill){return clan==null?0:ClanSkills.rank(db.getInt(clanPath(clan)+".skills."+skill.id,0));}
+    private static final ClanSkills.Skill[] TREE={ClanSkills.Skill.MERCHANT,ClanSkills.Skill.STORAGE,ClanSkills.Skill.TREASURER,
+        ClanSkills.Skill.RECRUIT,ClanSkills.Skill.DIPLOMAT,ClanSkills.Skill.PRESTIGE};
+    private static boolean inTree(ClanSkills.Skill skill){return Arrays.asList(TREE).contains(skill);}
+    private int skillRank(String clan,ClanSkills.Skill skill){return clan==null||!inTree(skill)?0:ClanSkills.rank(db.getInt(clanPath(clan)+".skills."+skill.id,0));}
     private long skillPoints(String clan){
         Map<ClanSkills.Skill,Integer> ranks=new EnumMap<>(ClanSkills.Skill.class);
-        for(var skill:ClanSkills.Skill.values())ranks.put(skill,skillRank(clan,skill));
+        for(var skill:TREE)ranks.put(skill,skillRank(clan,skill));
         return ClanSkills.available(db.getInt(clanPath(clan)+".level",1),db.getLong(clanPath(clan)+".skill-weekly-points",0),ranks);
     }
     private String clanDisplay(String clan){
@@ -1130,8 +1132,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             case MERCHANT->"Taxe shop : -"+(rank*0.5)+" point(s) de pourcentage";
             case STORAGE->"Coffre : +"+rank+" niveau(x), maximum 54 cases";
             case RECRUIT->"Membres maximum : "+ClanSkills.members(rank);
-            case WARRIOR,MINER,LUMBERJACK,FARMER,FISHER->"XP de clan : +"+rank*10+" %";
-            case QUESTS->"Objectifs hebdo disponibles : "+questChoices(rank);
+            case WARRIOR,MINER,LUMBERJACK,FARMER,FISHER->throw new IllegalArgumentException("Compétence retirée");
+            case QUESTS->throw new IllegalArgumentException("Compétence retirée");
             case TREASURER->"Banque : "+ClanSkills.bankLimit(rank)+" Larry";
             case DIPLOMAT->"Alliances maximum : "+ClanSkills.alliances(rank);
             case PRESTIGE->"Couleurs débloquées : "+rank+" (/clan skills color)";
@@ -1140,18 +1142,18 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private void openClanSkills(Player p,String clan){
         Inventory inv=menu(54,"Larry | Compétences");
         var holder=(LarryMenuHolder)inv.getHolder();holder.clanIdentity=clanBankId(clan);
-        inv.setItem(4,item(Material.NETHER_STAR,clanDisplay(clan),"Points disponibles : "+skillPoints(clan),"1 point par niveau de compétence"));
-        inv.setItem(10,item(Material.YELLOW_STAINED_GLASS_PANE,"Économie et stockage"));
-        inv.setItem(12,item(Material.GREEN_STAINED_GLASS_PANE,"Ressources"));
-        inv.setItem(14,item(Material.PURPLE_STAINED_GLASS_PANE,"Social"));
-        inv.setItem(16,item(Material.RED_STAINED_GLASS_PANE,"Combat et quêtes"));
-        var skills=ClanSkills.Skill.values();
+        inv.setItem(4,item(Material.NETHER_STAR,clanDisplay(clan),"Points disponibles : "+skillPoints(clan),"+1 par niveau de clan","+2 pour la quête du lundi","Chef : 1 point par rang","/clan info pour suivre le niveau"));
+        inv.setItem(12,item(Material.YELLOW_STAINED_GLASS_PANE,"Économie et stockage"));
+        inv.setItem(14,item(Material.GREEN_STAINED_GLASS_PANE,"Vie du clan"));
+
+
+        var skills=TREE;
         for(int i=0;i<skills.length;i++){
             var skill=skills[i];int rank=skillRank(clan,skill);
             boolean useful=rank<5&&(skill!=ClanSkills.Skill.STORAGE||chestLevel(clan)<7);
             inv.setItem(SKILL_SLOTS[i],item(Material.valueOf(skill.material),skill.label+" "+rank+"/5",skillBenefit(skill,rank),useful?"Suivant : "+skillBenefit(skill,rank+1):"Capacité ou niveau maximum",useful?"Coût : 1 point • chef uniquement":"Terminé"));
         }
-        inv.setItem(40,item(Material.BOOK,"Quêtes collectives","Clique pour voir les objectifs hebdomadaires","+2 points, une fois par semaine"));
+        inv.setItem(40,item(Material.BOOK,"Quête de la semaine","Clique pour voir la mission du clan","+2 points, une fois par semaine"));
         inv.setItem(53,item(Material.NAME_TAG,"Couleurs du clan","Choisir une couleur débloquée"));
         inv.setItem(45,item(Material.ARROW,"Retour"));inv.setItem(49,item(Material.BARRIER,"Fermer"));
         LpcMenuTheme.frame(inv);p.openInventory(inv);
@@ -1177,14 +1179,14 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
         if(args.length!=3||!args[1].equalsIgnoreCase("upgrade")){msg(p,"/clan skills | /clan skills upgrade <compétence> | /clan skills quests | /clan skills color <0-5>");return true;}
         var skill=ClanSkills.Skill.find(args[2]);
-        if(!leader||skill==null||!ClanSkills.canUpgrade(skillRank(clan,skill),skillPoints(clan))||(skill==ClanSkills.Skill.STORAGE&&chestLevel(clan)>=7)){msg(p,"Chef, compétence valide et point disponible requis.");return true;}
+        if(!leader||!inTree(skill)||!ClanSkills.canUpgrade(skillRank(clan,skill),skillPoints(clan))||(skill==ClanSkills.Skill.STORAGE&&chestLevel(clan)>=7)){msg(p,"Chef, compétence valide et point disponible requis.");return true;}
         openSkillConfirm(p,clan,skill);return true;
     }
     private void confirmSkill(Player p,String clan,ClanSkills.Skill skill,int expected){
-        if(!core.isEconomyPlayer(p)||!Objects.equals(clan,clanOf(p.getUniqueId()))||!id(p).equals(db.getString(clanPath(clan)+".owner"))||skillRank(clan,skill)!=expected||!ClanSkills.canUpgrade(expected,skillPoints(clan))){msg(p,"Compétence ou points modifiés.");return;}
+        if(!inTree(skill)||!core.isEconomyPlayer(p)||!Objects.equals(clan,clanOf(p.getUniqueId()))||!id(p).equals(db.getString(clanPath(clan)+".owner"))||skillRank(clan,skill)!=expected||!ClanSkills.canUpgrade(expected,skillPoints(clan))){msg(p,"Compétence ou points modifiés.");return;}
         if(skill==ClanSkills.Skill.STORAGE&&(!prepareChest(clan)||chestBusy(clan)||chestLevel(clan)>=7)){msg(p,"Coffre ouvert ou déjà au maximum.");openClanSkills(p,clan);return;}
         String snapshot=db.saveToString();db.set(clanPath(clan)+".skills."+skill.id,expected+1);
-        if(saveClanChange(p,snapshot)){msg(p,skill.label+" amélioré au niveau "+(expected+1)+".");if(skill==ClanSkills.Skill.QUESTS)claimClanQuestIfReady(p,clan); }
+        if(saveClanChange(p,snapshot)){msg(p,skill.label+" amélioré au niveau "+(expected+1)+"."); }
         openClanSkills(p,clan);
     }
     private int objectiveIndex(String objective){for(int i=0;i<CLAN_OBJECTIVES.length;i++)if(CLAN_OBJECTIVES[i].equals(objective))return i;return -1;}
@@ -1208,18 +1210,17 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         long size=Math.max(1,db.getInt(path+".size",1));
         return (CLAN_GOALS[index]*(5+4*(size-1))+9)/10;
     }
-    private boolean starred(int index){
-        return index==9 || index==10;
-    }
-    // Ensure every rotation offers an active challenge even at rank zero.
-    private int weeklyIndex(int start,int slot){
-        int index=(start+slot)%CLAN_OBJECTIVES.length;
-        if(start<=4 || start==11){
-            if(slot==4)return 9;
-            if(index==9)return (start+4)%CLAN_OBJECTIVES.length;
-        }
+    private int weeklyMission(String clan,String path,String week){
+        int index=objectiveIndex(db.getString(path+".mission",""));
+        if(index>=0)return index;
+        // Stable pseudo-random draw even if the server stops before the scheduled save.
+        UUID seed=UUID.nameUUIDFromBytes((clanBankId(clan)+"|"+week).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        index=Math.floorMod(seed.hashCode(),CLAN_OBJECTIVES.length);
+        db.set(path+".mission",CLAN_OBJECTIVES[index]);
+        saveSoon();
         return index;
     }
+
     private void recordClanQuest(Player p,String objective){
         if(!core.isEconomyPlayer(p))return;String clan=clanOf(p.getUniqueId());if(clan==null)return;
         String path=clanPath(clan)+".skill-weekly",week=weeklyQuestKey(),previous=db.getString(path+".period","");
@@ -1228,58 +1229,43 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         db.set(path+".active."+id(p),true);
         saveSoon();
         int i=objectiveIndex(objective);if(i<0)return;
-        // Rotate the available objectives every ISO week; all activity is tracked for newly unlocked options.
+        if(i!=weeklyMission(clan,path,week))return;
         String stat=path+".progress."+objective;db.set(stat,Math.min(clanGoal(path,i),db.getLong(stat,0)+1));
         claimClanQuestIfReady(p,clan);
     }
-    private static final int REQUIRED_CLAN_GOALS=3;
-    private int completedClanGoals(String path,String week,int start,int options){
-        if(!week.equals(db.getString(path+".period")))return 0;
-        int completed=0;
-        for(int j=0;j<options;j++){
-            int k=weeklyIndex(start,j);
-            if(db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=clanGoal(path,k))completed++;
-        }
-        return completed;
-    }
-    private boolean hasStarredGoal(String path,int start,int options){
-        for(int j=0;j<options;j++){
-            int k=weeklyIndex(start,j);
-            if(starred(k)&&db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)>=clanGoal(path,k))return true;
-        }
-        return false;
-    }
+
     private void claimClanQuestIfReady(Player p,String clan){
         if(!core.isEconomyPlayer(p)||!Objects.equals(clan,clanOf(p.getUniqueId())))return;
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
         if(!week.equals(db.getString(path+".period")))return;
-        int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=questChoices(skillRank(clan,ClanSkills.Skill.QUESTS));
+        int k=weeklyMission(clan,path,week);
         if(!ClanSkills.newWeek(db.getString(clanPath(clan)+".skill-last-claimed"),week))return;
-        if(completedClanGoals(path,week,start,options)<REQUIRED_CLAN_GOALS || !hasStarredGoal(path,start,options))return;
+        if(db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0)<clanGoal(path,k))return;
         String snapshot=db.saveToString();
         db.set(clanPath(clan)+".skill-last-claimed",week);db.set(clanPath(clan)+".skill-weekly-points",db.getLong(clanPath(clan)+".skill-weekly-points",0)+2);
-        if(saveClanChange(p,snapshot))msg(p,"Trois objectifs collectifs accomplis : +2 points de compétence pour le clan !");
+        if(saveClanChange(p,snapshot))msg(p,"Quête hebdomadaire terminée : +2 points de compétence pour le clan !");
     }
     private void openClanQuests(Player p,String clan){
         startClanWeek(clan,weeklyQuestKey());
         claimClanQuestIfReady(p,clan);
         String week=weeklyQuestKey(),path=clanPath(clan)+".skill-weekly";
-        int start=Math.floorMod(week.hashCode(),CLAN_OBJECTIVES.length),options=questChoices(skillRank(clan,ClanSkills.Skill.QUESTS));
+        if(!week.equals(db.getString(path+".period")))return;
+        int k=weeklyMission(clan,path,week);
         Inventory inv=menu(27,"Larry | Quêtes du clan");((LarryMenuHolder)inv.getHolder()).clanIdentity=clanBankId(clan);
         boolean paid=week.equals(db.getString(clanPath(clan)+".skill-last-claimed"));
-        int done=completedClanGoals(path,week,start,options);
-        inv.setItem(4,item(Material.BOOK,"Défi difficile • "+week,
-            paid?"§aRécompense déjà obtenue":"§eObjectifs validés : "+done+" / "+REQUIRED_CLAN_GOALS,
+
+        inv.setItem(4,item(Material.BOOK,"Mission du clan • "+week,
+            paid?"§aRécompense déjà obtenue":"§eUne quête commune par semaine",
             "§7Effectif fixé pour la semaine : "+db.getInt(path+".size"),
-            hasStarredGoal(path,start,options)?"§aDéfi ★ validé":"§eTerminez au moins un défi ★.","§7Gain : 2 points par clan et par semaine."));
-        for(int j=0;j<options;j++){int k=weeklyIndex(start,j);long progress=week.equals(db.getString(path+".period"))?db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0):0;
+            "§7Gain : 2 points • renouvellement lundi"));
+        long progress=db.getLong(path+".progress."+CLAN_OBJECTIVES[k],0);
             long goal=clanGoal(path,k),left=Math.max(0,goal-progress);
-            inv.setItem(9+j,item(left==0?Material.LIME_DYE:CLAN_ICONS[k],(starred(k)?"★ ":"")+CLAN_GOAL_NAMES[k],
+        inv.setItem(13,item(paid?Material.LIME_DYE:CLAN_ICONS[k],CLAN_GOAL_NAMES[k],
                 "§f"+CLAN_HINTS[k],"§7Progression du clan en survie",
                 "§b"+progress+" / "+goal+" §7("+Math.min(100,progress*100/goal)+" %)",
                 left==0?"§aObjectif terminé":"§eIl reste "+left+" actions",
-                paid?"§aRécompense déjà obtenue":"§eDéfis validés : "+done+" / "+REQUIRED_CLAN_GOALS,
-                "§7Une récompense par semaine, lundi à dimanche."));}
+                paid?"§aRécompense déjà obtenue":"§e+2 points à la fin",
+                "§7Une récompense par semaine, lundi à dimanche."));
         inv.setItem(22,item(Material.ARROW,"Retour"));p.openInventory(inv);
     }
     private void openClanColors(Player p,String clan){
@@ -2591,7 +2577,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     void setVanished(Player p,boolean hidden) {
         if(hidden) vanished.add(p.getUniqueId()); else vanished.remove(p.getUniqueId());
         for(Player viewer:Bukkit.getOnlinePlayers()) {
-            if(hidden && !staff(viewer)) viewer.hidePlayer(plugin,p);
+            if(plugin.getConfig().getBoolean("network.auth-only",false)||hidden && !staff(viewer)) viewer.hidePlayer(plugin,p);
             else viewer.showPlayer(plugin,p);
         }
     }
@@ -2643,7 +2629,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     case "Larry | Compétences" -> {
                         if(slot==45){openClanMenu(p);return;}if(slot==49){p.closeInventory();return;}if(slot==40){openClanQuests(p,clan);return;}if(slot==53){openClanColors(p,clan);return;}
                         for(int i=0;i<SKILL_SLOTS.length;i++)if(slot==SKILL_SLOTS[i]){
-                            var skill=ClanSkills.Skill.values()[i];
+                            var skill=TREE[i];
                             if(!id(p).equals(db.getString(clanPath(clan)+".owner"))||!ClanSkills.canUpgrade(skillRank(clan,skill),skillPoints(clan))){msg(p,"Chef et point disponible requis.");return;}
                             if(skill==ClanSkills.Skill.STORAGE&&chestLevel(clan)>=7){msg(p,"Coffre déjà au maximum.");return;}
                             openSkillConfirm(p,clan,skill);return;
@@ -3202,7 +3188,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                         case "remove" -> choices=db.getStringList(clanPath(own)+".allies");
                         case "accept" -> {var requests=db.getConfigurationSection("alliance-requests."+own);if(requests!=null)choices=requests.getKeys(false);}
                     }}
-                    case "skills" -> {if(leader&&second.equals("upgrade"))choices=Arrays.stream(ClanSkills.Skill.values()).filter(skill->ClanSkills.canUpgrade(skillRank(own,skill),skillPoints(own))&&(skill!=ClanSkills.Skill.STORAGE||chestLevel(own)<7)).map(skill->skill.id).toList();
+                    case "skills" -> {if(leader&&second.equals("upgrade"))choices=Arrays.stream(TREE).filter(skill->ClanSkills.canUpgrade(skillRank(own,skill),skillPoints(own))&&(skill!=ClanSkills.Skill.STORAGE||chestLevel(own)<7)).map(skill->skill.id).toList();
                         else if(second.equals("color")&&leader)choices=tabNumbers(skillRank(own,ClanSkills.Skill.PRESTIGE),0,1,2,3,4,5);}
                 }
             }

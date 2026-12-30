@@ -15,6 +15,7 @@ final class LarryLobby implements Listener {
     private World world;
     LarryLobby(LarpersCoin plugin){this.plugin=plugin;Bukkit.getPluginManager().registerEvents(this,plugin);}
     void initialize(){
+        for(Player p:Bukkit.getOnlinePlayers())isolate(p);
         world=Bukkit.getWorld(NAME);
         if(world==null)world=WorldCreator.name(NAME).generator(new ChunkGenerator(){
             @Override public ChunkData generateChunkData(World w,Random r,int x,int z,BiomeGrid biome){return createChunkData(w);}
@@ -41,6 +42,19 @@ final class LarryLobby implements Listener {
             }
         },1L,5L);
     }
+    private void isolate(Player player){
+        for(Player other:Bukkit.getOnlinePlayers()){
+            if(other.equals(player))continue;
+            player.hidePlayer(plugin,other);
+            other.hidePlayer(plugin,player);
+        }
+    }
+    @EventHandler(priority=EventPriority.HIGHEST)
+    public void join(PlayerJoinEvent event){
+        isolate(event.getPlayer());
+        event.setJoinMessage(null);
+    }
+    @EventHandler public void quit(PlayerQuitEvent event){event.setQuitMessage(null);}
     Location center(){return new Location(world,.5,120,.5,0,0);}
     void floatAtCenter(Player p){
         if(world==null)return;

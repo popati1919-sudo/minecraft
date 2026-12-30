@@ -126,6 +126,7 @@ final class StaffWatch implements Listener, CommandExecutor {
             "§2Bannir une IP§r\n\n/banip Alex <raison> bannit son adresse. Plusieurs joueurs peuvent la partager.\n/listban ips liste ces bans.\n/pardon-ip <IP> retire le ban.",
             "§2Fin de service§r\n\nRetape /modo pour retrouver ta position et ton inventaire. Si tu te déconnectes, le retour se fait après authentification à ta reconnexion.\n\nHors surveillance, /invsee Alex ouvre son inventaire.\n/modo help rouvre ce guide."
         );
+        GuideIndex.prepend(meta);
         book.setItemMeta(meta);
         p.openBook(book);
     }
