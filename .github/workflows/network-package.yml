@@ -690,6 +690,20 @@ jobs:
           mkdir -p Update
           cp "$root/SMP/plugins/LarpersCoin.jar" "$dst/Installation.txt" Update/
           cp "$root/Velocity/plugins/LarryEdition.jar" Update/
+      - name: Intégrer la configuration Education Discord au réseau complet
+        run: |
+          set -euo pipefail
+          root=package/LarrySMP-Network
+          edu="$root/Velocity/plugins/edudiscord"
+          mkdir -p "$edu/education-icons"
+          cp plugin-source/tools/edu-discord/config.yml "$edu/config.yml"
+          grep -Fq 'webhook-url: ""' "$edu/config.yml"
+          echo 'Placer ici les 18 PNG originaux. Voir INSTALLATION.md à la racine du réseau.' > "$edu/education-icons/LIRE-MOI.txt"
+          sed -i 's/^Arrêter le réseau avant installation. .*$/Le réseau complet inclut les plugins et le lanceur d’arrêt. Extraire dans un nouveau dossier. Ne pas écraser vos mondes, vos données ou vos réglages existants./' "$root/INSTALLATION.md"
+          for f in ARRETER-TOUT.bat ARRETER-TOUT.ps1 INSTALLATION.md Velocity/plugins/EduDiscord.jar Velocity/plugins/LarryEdition.jar BedrockProxy/plugins/LarryEdition.jar SMP/plugins/LarpersCoin.jar Lobby/plugins/LarpersCoin.jar Velocity/plugins/Geyser-Velocity/packs/Larry-Givre.mcpack; do
+            test -s "$root/$f"
+          done
+
       - name: Verifier que EduGeyser ouvre le pack sur un proxy temporaire
         run: |
           set -euo pipefail
