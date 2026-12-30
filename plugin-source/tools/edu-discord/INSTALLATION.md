@@ -6,7 +6,7 @@ Le premier lancement crée Velocity/plugins/edudiscord/config.yml et education-i
 
 Dans la console Velocity utiliser edu joincode add pour chaque organisation sans code actif et suivre la connexion Microsoft en privé. Ne jamais transmettre les codes d'authentification. L'ID de connexion seul ne suffit pas. Les codes de quatre symboles seulement sont acceptés. Tous les messages vont dans le même salon, un par organisation, sans afficher le nom du compte. Limiter l'accès à ce salon.
 
-Copier les 18 textures PNG originales transparentes locales (non incluses) dans education-icons ou le dossier icon-folder. Ordre de la grille, de gauche à droite puis de haut en bas, indices 0 à 17 de DiscoveryClient :
+Les 18 icônes découpées dans la capture Education sont fournies dans education-icons. Ordre de la grille, de gauche à droite puis de haut en bas, indices 0 à 17 de DiscoveryClient :
 
     Book.png Balloon.png Rail.png Alex.png Cookie.png Fish.png
     Agent.png Cake.png Pickaxe.png WaterBucket.png Steve.png Apple.png
