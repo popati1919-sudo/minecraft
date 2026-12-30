@@ -1,0 +1,13 @@
+education-discord:
+  enabled: true
+  webhook-url: ""
+  check-interval-seconds: 60
+  update-on-startup: true
+  recreate-deleted-message: true
+  icon-folder: "education-icons"
+  image-width: 1024
+  image-height: 256
+  embed-color: "#57F287"
+  server-name: "Larry SMP"
+  server-logo-url: ""
+  debug: false

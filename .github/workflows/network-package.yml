@@ -213,6 +213,27 @@ jobs:
           
           EOF
 
+      - name: Compiler et tester EduDiscord
+        run: |
+          set -euo pipefail
+          root=package/LarrySMP-Network
+          api="$root/Velocity/velocity.jar"
+          classes=$(mktemp -d)
+          src=plugin-source/tools/edu-discord
+          javac -proc:none -cp "$api" -d "$classes" "$src/EduDiscord.java"
+          echo '{"id":"edudiscord","name":"EduDiscord","version":"1.0.0","main":"ca.larperscoin.edu.EduDiscord","authors":["Larry SMP"],"dependencies":[{"id":"geyser","optional":true}]}' > "$classes/velocity-plugin.json"
+          cp "$src/config.yml" "$classes/"
+          jar cf "$root/Velocity/plugins/EduDiscord.jar" -C "$classes" .
+          javac -proc:none -cp "$api:$classes" -d "$classes" "$src/EduDiscordTest.java"
+          java -ea -cp "$api:$classes" ca.larperscoin.edu.EduDiscordTest
+          mkdir -p Update/Velocity/plugins
+          cp "$root/Velocity/plugins/EduDiscord.jar" Update/Velocity/plugins/
+          for f in ARRETER-TOUT.bat ARRETER-TOUT.ps1 INSTALLATION.md; do
+            cp "$src/$f" "$root/"
+            cp "$src/$f" Update/
+          done
+          pwsh -NoProfile -Command '[void][scriptblock]::Create((Get-Content plugin-source/tools/edu-discord/ARRETER-TOUT.ps1 -Raw))'
+
       - name: Configurer Velocity, lobby et SMP
         shell: bash
         run: |
@@ -681,7 +702,7 @@ jobs:
           pack=plugins/Geyser-Velocity/packs/Larry-Givre.mcpack
           touch -a -t 200001010000 "$pack"
           before=$(stat -c %X "$pack")
-          java -Xmx1G -jar velocity.jar >edu.log 2>&1 &
+          java -Dlarry.edu.probe=true -Xmx1G -jar velocity.jar >edu.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in {1..80}; do
@@ -690,10 +711,19 @@ jobs:
             sleep 1
           done
           sleep 2
+          for i in {1..15}; do grep -q 'Extension Education accessible' edu.log && break; sleep 1; done
           tail -25 edu.log
+          grep 'Extension Education accessible' edu.log
           test "$(stat -c %X "$pack")" -gt "$before"
           if grep -Ei '(error|invalid|failed).*Larry-Givre' edu.log; then exit 1; fi
           echo 'PASS Education proxy read Larry-Givre.mcpack'
+
+      - name: Publier EduDiscord
+        uses: actions/upload-artifact@v4
+        with:
+          name: EduDiscord
+          path: package/LarrySMP-Network/Velocity/plugins/EduDiscord.jar
+          if-no-files-found: error
 
       - name: Publier le pack seul
         uses: actions/upload-artifact@v4

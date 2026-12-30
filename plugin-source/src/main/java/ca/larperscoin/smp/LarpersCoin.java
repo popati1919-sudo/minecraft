@@ -100,8 +100,16 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private FileConfiguration cachedDisplay;
     private final DecimalFormat money = new DecimalFormat("#,##0.0000", DecimalFormatSymbols.getInstance(Locale.CANADA_FRENCH));
 
-    @Override
+    private void watchNetworkStop(){
+        var signal=java.nio.file.Path.of(".larry-stop-"+ProcessHandle.current().pid());
+        try {java.nio.file.Files.deleteIfExists(signal);}catch(java.io.IOException failure){return;}
+        getServer().getScheduler().runTaskTimer(this,()->{
+            try{if(java.nio.file.Files.deleteIfExists(signal))getServer().shutdown();}
+            catch(java.io.IOException ignored){}
+        },20L,20L);
+    }
     public void onEnable() {
+        watchNetworkStop();
         if (!getDataFolder().exists() && !getDataFolder().mkdirs()) {
             getLogger().severe("Impossible de créer le dossier de données.");
             getServer().getPluginManager().disablePlugin(this);

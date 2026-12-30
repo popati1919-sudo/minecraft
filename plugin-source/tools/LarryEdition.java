@@ -12,6 +12,14 @@ public final class LarryEdition {
     private final ProxyServer proxy;
     @Inject public LarryEdition(ProxyServer proxy){this.proxy=proxy;}
 
+    @Subscribe public void start(com.velocitypowered.api.event.proxy.ProxyInitializeEvent event){
+        var signal=java.nio.file.Path.of(".larry-stop-"+ProcessHandle.current().pid());
+        try {java.nio.file.Files.deleteIfExists(signal);}catch(java.io.IOException failure){return;}
+        proxy.getScheduler().buildTask(this,()->{
+            try{if(java.nio.file.Files.deleteIfExists(signal))proxy.shutdown();}
+            catch(java.io.IOException ignored){}
+        }).repeat(1,java.util.concurrent.TimeUnit.SECONDS).schedule();
+    }
     @Subscribe(order=PostOrder.LAST)
     public void beforeConnect(ServerPreConnectEvent event) {
         var player=event.getPlayer();
