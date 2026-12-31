@@ -1,0 +1,8 @@
+world-name: world2
+world-environment: NORMAL
+world-type: NORMAL
+# Les joueurs non OWNER ne peuvent pas entrer dans World2.
+owner-group: owner
+# Les inventaires sont sauvegardes separement pour le monde principal et World2.
+separate-inventories: true
+# Le mode de jeu n'est pas force : l'OWNER garde son mode actuel.
