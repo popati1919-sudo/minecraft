@@ -1,5 +1,5 @@
 name: LarpersCoin
-version: 1.0.20
+version: 1.0.21
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
 api-version: '26.4'
@@ -94,7 +94,7 @@ commands:
     usage: /check
   admin:
     description: Menu adapté au rôle du staff
-    permission: larpers.staff
+    permission: 'larpers.staff;group.owner'
   rank:
     description: Choisir le grade d’un joueur connecté
     permission: larpers.admin

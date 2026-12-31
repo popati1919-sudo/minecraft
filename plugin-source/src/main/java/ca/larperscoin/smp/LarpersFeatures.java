@@ -461,7 +461,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         inv.setItem(28,item(Material.COMMAND_BLOCK,"Gestion OP","Choisir un joueur","Confirmation obligatoire"));
         inv.setItem(30,item(Material.COMPASS,"Adresse du serveur","IP actuelle: "+serverDisplay("ip","Non configurée"),"Clique puis saisis: IP nom"));
         inv.setItem(32,item(Material.SHIELD,"Anti-triche","/ac status"));
-        inv.setItem(38,item(Material.CHEST,"Organiser la boutique","Déplacer les articles par clic"));
+        if(shopOwner(p))inv.setItem(38,item(Material.CHEST,"Organiser la boutique","Déplacer les articles par clic"));
         inv.setItem(42,item(Material.PLAYER_HEAD,"Bots","/admin bot add <nom>","/admin bot mode <nom> survival","/admin bot inv <nom>"));
         inv.setItem(43,item(Material.OAK_SIGN,"Hologrammes","/admin holo add <nom> <texte>","/admin holo top <nom> argent 5"));
         inv.setItem(40,item(Material.NAME_TAG,"Grades des joueurs","Ouvrir /rank"));
@@ -786,7 +786,189 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         return true;
     }
 
+    private static final List<String> SHOP_ACTIONS=List.of("add","remove","buy","sell","lock","unlock","edit","help");
+    private boolean shopOwner(CommandSender sender){
+        if(!(sender instanceof Player p)||!core.authenticatedPlayer(p)||plugin.getConfig().getBoolean("network.auth-only",false))return false;
+        try{
+            var user=net.luckperms.api.LuckPermsProvider.get().getUserManager().getUser(p.getUniqueId());
+            return user!=null&&user.getInheritedGroups(user.getQueryOptions()).stream().anyMatch(g->g.getName().equalsIgnoreCase("owner"));
+        }catch(IllegalStateException|LinkageError unavailable){return false;}
+    }
+    private boolean listed(String key){return SHOP.containsKey(key)&&!db.getBoolean("shop.removed."+key);}
+    private boolean locked(String key){return db.getBoolean("shop.locked."+key);}
+    private boolean frozen(String key){return !listed(key)||locked(key);}
+    private static double ownerPrice(String text){
+        if(!text.matches("[0-9]{1,11}([.,][0-9]{1,4})?"))throw new IllegalArgumentException();
+        double n=Double.parseDouble(text.replace(',','.'));
+        if(n<.01||n>10000000000D)throw new IllegalArgumentException();
+        return n;
+    }
+    private static String shopKey(String input){
+        String k=input.toLowerCase(Locale.ROOT);
+        return k.startsWith("minecraft:")?k.substring(10):k;
+    }
+    private void shopHelp(Player p){
+        msg(p,"§6Boutique OWNER §7• Larry Coins par unité");
+        msg(p,"/admin shop edit [objet] — menu des prix");
+        msg(p,"/admin shop remove <objet> — retirer de l’achat et de la vente");
+        msg(p,"/admin shop add <objet> <achat> <vente> — rétablir un article retiré");
+        msg(p,"/admin shop buy <objet> <prix> — prix payé par le joueur");
+        msg(p,"/admin shop sell <objet> <prix> — revente brute avant taxe et plafonds");
+        msg(p,"/admin shop lock <objet> — figer le prix • unlock pour le libérer");
+        msg(p,"/admin market edit — déplacer les articles");
+    }
+    private boolean ownerCommand(Player p,String[] args){
+        if(!shopOwner(p))return true;
+        if(args.length<2||args[1].equalsIgnoreCase("help")){shopHelp(p);return true;}
+        String action=args[1].toLowerCase(Locale.ROOT);
+        if(action.equals("edit")&&args.length==2){shopGrid(p,0,false);return true;}
+        if(args.length<3||!SHOP_ACTIONS.contains(action)){shopHelp(p);return true;}
+        String key=shopKey(args[2]);
+        if(!SHOP.containsKey(key)){msg(p,"Objet inconnu ou interdit dans cette boutique.");return true;}
+        if(action.equals("edit")){shopPanel(p,key,0);return true;}
+        boolean adding=action.equals("add");
+        if(adding==listed(key)){
+            msg(p,adding?"Article déjà présent. Utilise buy ou sell.":"Article retiré. Utilise /admin shop add.");return true;
+        }
+        int length=adding?5:action.equals("buy")||action.equals("sell")?4:3;
+        if(args.length!=length){shopHelp(p);return true;}
+        double buy=shopBuyPrice(key),sell=rawShopSellPrice(key);
+        try{
+            if(adding||action.equals("buy"))buy=ownerPrice(args[3]);
+            if(adding||action.equals("sell"))sell=ownerPrice(args[adding?4:3]);
+        }catch(IllegalArgumentException ex){msg(p,"Prix entre 0,01 et 10 milliards, quatre décimales maximum.");return true;}
+        if(length>3&&buy+1e-9<sell*1.5){
+            msg(p,"L’achat doit valoir au moins 1,5 fois la revente brute. Baisse la vente ou augmente l’achat.");return true;
+        }
+        String snapshot=db.saveToString();
+        if(action.equals("remove"))db.set("shop.removed."+key,true);
+        else if(action.equals("unlock")){
+            db.set("shop.locked."+key,null);
+            if(db.getBoolean("shop.link-on-unlock."+key))db.set("shop.independent."+key,null);
+            db.set("shop.link-on-unlock."+key,null);
+        }
+        else {
+            if(adding)db.set("shop.removed."+key,null);
+            if(action.equals("lock")){
+                if(pricingUnit(key)!=null)db.set("shop.link-on-unlock."+key,true);
+                db.set("shop.locked."+key,true);
+            }
+            if(length>3)db.set("shop.link-on-unlock."+key,null);
+            if(length>3||MARKET_UNITS.containsKey(key)){
+                db.set("shop.buy-prices."+key,buy);
+                db.set("shop.sell-prices."+key,sell);
+                if(MARKET_UNITS.containsKey(key))db.set("shop.independent."+key,true);
+            }
+            db.set("market.last-idle-rise."+key,System.currentTimeMillis());
+        }
+        rebuildRecipeCaps();
+        if(!recipePricingReady||!save()){
+            try{db.loadFromString(snapshot);rebuildRecipeCaps();}
+            catch(Exception ex){recipePricingReady=false;plugin.getLogger().severe("Restauration boutique impossible.");}
+            msg(p,"Modification annulée. Vérifie les journaux.");return true;
+        }
+        plugin.getLogger().info(p.getName()+" • shop "+action+" "+key+" • achat "+buy+" • vente "+sell);
+        if(!listed(key))msg(p,"Article retiré • "+key);
+        else msg(p,key+" • achat "+formatShopPrice(shopBuyPrice(key))+" • revente brute "+formatShopPrice(rawShopSellPrice(key))
+            +" • effective avant taxe "+(safeSale(key)?formatShopPrice(shopSellPrice(key)):"suspendue")
+            +(locked(key)?" • verrouillé":" • non verrouillé"));
+        return true;
+    }
+    private static final String OWNER_GRID="Larry | Catalogue OWNER",OWNER_EDIT="Larry | Prix OWNER";
+    private void shopGrid(Player p,int page,boolean removed){
+        if(!shopOwner(p))return;
+        var keys=SHOP.keySet().stream().filter(k->listed(k)!=removed).sorted().toList();
+        int max=Math.max(0,(keys.size()-1)/45);
+        page=Math.clamp(page,0,max);
+        Inventory inv=menu(54,OWNER_GRID);
+        LarryMenuHolder h=(LarryMenuHolder)inv.getHolder();
+        h.editorPage=page;h.placing=removed;
+        h.selection=List.copyOf(keys.subList(page*45,Math.min(keys.size(),page*45+45)));
+        for(int i=0;i<h.selection.size();i++){
+            String k=h.selection.get(i);
+            inv.setItem(i,item(SHOP.get(k),k,"§aAchat "+formatShopPrice(shopBuyPrice(k)),"§6Vente "+formatShopPrice(shopSellPrice(k)),
+                removed?"§cRetiré":locked(k)?"§eVerrouillé":"§7Actif","§fCliquer pour modifier"));
+        }
+        if(page>0)inv.setItem(45,item(Material.ARROW,"Précédent"));
+        inv.setItem(48,item(Material.BOOK,"Page "+(page+1)+" / "+(max+1)));
+        inv.setItem(49,item(Material.CHEST,removed?"Voir les articles actifs":"Voir les articles retirés"));
+        inv.setItem(50,item(Material.HOPPER,"Organiser les catégories"));
+        if(page<max)inv.setItem(53,item(Material.ARROW,"Suivant"));
+        p.openInventory(inv);
+    }
+    private void shopPanel(Player p,String key,int page){
+        if(!shopOwner(p)||!SHOP.containsKey(key))return;
+        Inventory inv=menu(27,OWNER_EDIT);
+        LarryMenuHolder h=(LarryMenuHolder)inv.getHolder();
+        h.selection=List.of(key);h.editorPage=page;h.placing=!listed(key);
+        inv.setItem(4,item(SHOP.get(key),key,"§aAchat "+formatShopPrice(shopBuyPrice(key)),
+            "§6Revente configurée "+formatShopPrice(rawShopSellPrice(key)),
+            "§eAvant taxe "+(safeSale(key)?formatShopPrice(shopSellPrice(key)):"suspendue")));
+        if(listed(key)){
+            for(int slot:new int[]{11,15})inv.setItem(slot,item(slot==11?Material.GOLD_INGOT:Material.EMERALD,
+                slot==11?"Prix d’achat":"Prix de revente","§aGauche +1 • Droit -1","§eMaj + clic pour ajuster de 10","§7Prix exact avec /admin shop "+(slot==11?"buy ":"sell ")+key+" <prix>"));
+            inv.setItem(13,item(locked(key)?Material.TRIPWIRE_HOOK:Material.IRON_BARS,locked(key)?"Déverrouiller":"Verrouiller"));
+        }
+        inv.setItem(22,item(listed(key)?Material.BARRIER:Material.LIME_DYE,listed(key)?"Retirer de la boutique":"Rétablir aux prix enregistrés","§eMaj + clic gauche pour confirmer"));
+        inv.setItem(18,item(Material.ARROW,"Retour"));
+        p.openInventory(inv);
+    }
+    private static String decimalPrice(double price){return java.math.BigDecimal.valueOf(price).setScale(4,java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();}
+    private void ownerClick(Player p,LarryMenuHolder h,int slot,ClickType click){
+        if(!shopOwner(p))return;
+        if(OWNER_GRID.equals(h.title)){
+            if(slot>=0&&slot<h.selection.size())shopPanel(p,h.selection.get(slot),h.editorPage);
+            else if(slot==45||slot==53)shopGrid(p,h.editorPage+(slot==45?-1:1),h.placing);
+            else if(slot==49)shopGrid(p,0,!h.placing);
+            else if(slot==50)openMarketEditor(p,null,List.of(),false,0);
+            return;
+        }
+        String key=h.selection.get(0);
+        if(slot==18||h.placing==listed(key)){shopGrid(p,h.editorPage,h.placing);return;}
+        if(slot==22&&click==ClickType.SHIFT_LEFT){
+            ownerCommand(p,h.placing?new String[]{"shop","add",key,decimalPrice(shopBuyPrice(key)),decimalPrice(rawShopSellPrice(key))}
+                :new String[]{"shop","remove",key});
+        }else if(slot==13&&listed(key))ownerCommand(p,new String[]{"shop",locked(key)?"unlock":"lock",key});
+        else if((slot==11||slot==15)&&listed(key)){
+            double n=slot==11?shopBuyPrice(key):rawShopSellPrice(key);
+            double step=click.isShiftClick()?10:1;
+            ownerCommand(p,new String[]{"shop",slot==11?"buy":"sell",key,decimalPrice(n+(click.isLeftClick()?step:-step))});
+        }else return;
+        shopPanel(p,key,h.editorPage);
+    }
+    private MarketUnit pricingUnit(String key){return db.getBoolean("shop.independent."+key)?null:MARKET_UNITS.get(key);}
+    private Collection<String> ownerSuggestions(String[] args,String action){
+        if(args.length==2)return SHOP_ACTIONS;
+        if(args.length==3&&SHOP_ACTIONS.contains(action)&&!action.equals("help"))
+            return SHOP.keySet().stream().filter(k->switch(action){
+                case "add" -> !listed(k);
+                case "edit" -> true;
+                case "lock" -> listed(k)&&!locked(k);
+                case "unlock" -> listed(k)&&locked(k);
+                default -> listed(k);
+            }).toList();
+        if(args.length<4)return List.of();
+        String key=shopKey(args[2]);
+        if(!SHOP.containsKey(key))return List.of();
+        if(args.length==4&&Set.of("buy","sell","add").contains(action)||args.length==5&&action.equals("add")){
+            boolean sell=args.length==5||action.equals("sell");
+            double buy=shopBuyPrice(key);
+            if(args.length==5)try{buy=ownerPrice(args[3]);}catch(IllegalArgumentException ex){return List.of();}
+            double min=sell?.01:action.equals("add")?.015:rawShopSellPrice(key)*1.5;
+            double max=sell?buy/1.5:10000000000D;
+            return java.util.stream.DoubleStream.of(.01,.05,.1,.5,1,5,10,25,50,100,250,500,1000,5000,10000,
+                sell?rawShopSellPrice(key):buy,sell?Math.floor(max*10000)/10000:Math.ceil(min*10000)/10000)
+                .filter(n->n>=min&&n<=max).mapToObj(LarpersFeatures::decimalPrice).toList();
+        }
+        return List.of();
+    }
+
     private boolean adminCommand(CommandSender sender,String[] args) {
+        if(args.length>0&&(args[0].equalsIgnoreCase("shop")||args[0].equalsIgnoreCase("market"))){
+            if(!shopOwner(sender)){msg(sender,"Boutique réservée au groupe OWNER du SMP.");return true;}
+            if(args[0].equalsIgnoreCase("shop"))return ownerCommand((Player)sender,args);
+            return adminMarketCommand(sender,args);
+        }
         if(args.length==0) {
             Player p=player(sender);
             if(p!=null){if(core.isLpcAdmin(p))openAdmin(p);else if(staff(p))openModerator(p);else msg(p,"Menu réservé au staff.");}
@@ -808,7 +990,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return true;
         }
         if(args[0].equalsIgnoreCase("help")){if(sender instanceof Player p)openAdminGuide(p);else adminGuidePages().forEach(sender::sendMessage);return true;}
-        if(args[0].equalsIgnoreCase("market"))return adminMarketCommand(sender,args);
+
         if(args[0].equalsIgnoreCase("event")) return adminEventCommand(sender,args);
         if(args[0].equalsIgnoreCase("ip")) {
             if(!sender.isOp()&&!sender.hasPermission("larpers.admin")){msg(sender,"Seul un administrateur peut modifier l'adresse affichée.");return true;}
@@ -850,7 +1032,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             "§2Hologrammes§r\n\n/admin holo add hall &bLarry | &fBienvenue\nLe signe | sépare les lignes.\n/admin holo move hall\n/admin holo list\n/admin holo remove hall",
             "§2Classements en direct§r\n\n/admin holo top riches argent 5\nRemplace argent par clans ou primes. Choisis 1 à 10 lignes. Actualisation toutes les 30 secondes.",
             "§2Journal modo§r\n\n/admin journalmodo\nAffiche le modo, le joueur rejoint, l’heure et la durée.\n\n/admin journalmodo 2 ouvre la page suivante.",
-            "§2Éditeur boutique§r\n\n/admin market edit ouvre l’interface pour organiser les articles.",
+            "§2Éditeur boutique§r\n\nOWNER uniquement\n/admin shop help\n/admin shop edit\n/admin market edit pour organiser les articles.",
             "§2Placement boutique§r\n\n/admin market move diamond 1 Minerais\n\nPosition 1 = premier article. 36 articles par page.",
             "§2Marché dynamique§r\n\n/admin market : état\n/admin market increase 1 : ajoute 1 % du prix de base après 6 h sans achat (plafond +10 %).\n\n0 désactive la hausse.\nTaux actuel : "+formatShopPrice(idleIncreaseRate())+" %",
             "§2Économie§r\n\n/eco give Alex 100\nAjoute 100 Larry.\n/eco take Alex 100\nRetire 100 Larry.\n/eco set Alex 0\nFixe son solde.\n/history Alex : historique.",
@@ -2036,7 +2218,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         shopCategory.put(p.getUniqueId(),"CATEGORIES");
         shopPage.put(p.getUniqueId(),0);
         Inventory inv = menu(54,"Larry | Catégories");
-        Map<String,Long> counts = SHOP.keySet().stream().collect(
+        Map<String,Long> counts = SHOP.keySet().stream().filter(this::listed).collect(
             java.util.stream.Collectors.groupingBy(this::shopCategoryFor, java.util.stream.Collectors.counting()));
         for (int i=0; i<AISLES.size(); i++) {
             String category = AISLES.get(i);
@@ -2051,7 +2233,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     private List<String> orderedShopKeys(String category) {
         Set<String> keys = new TreeSet<>(Comparator.comparing(this::shopDisplayName,String.CASE_INSENSITIVE_ORDER).thenComparing(Comparator.naturalOrder()));
-        for(String key:SHOP.keySet()) if(shopCategoryFor(key).equals(category)) keys.add(key);
+        for(String key:SHOP.keySet()) if(listed(key)&&shopCategoryFor(key).equals(category)) keys.add(key);
         List<String> result = new ArrayList<>();
         for(String key:db.getStringList("shop.order."+category)) if(keys.remove(key)) result.add(key);
         result.addAll(keys);
@@ -2065,7 +2247,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private void openMarketEditor(Player p,String category,List<String> selection,boolean placing,int requestedPage){
-        if(!core.isLpcAdmin(p))return;
+        if(!shopOwner(p))return;
         Inventory inv=menu(54,"Larry | Organiser la boutique");
         LarryMenuHolder view=(LarryMenuHolder)inv.getHolder();
         view.editorCategory=category;
@@ -2099,12 +2281,12 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private void clickMarketEditor(Player p,LarryMenuHolder view,int slot){
-        if(!core.isLpcAdmin(p)||slot<0||slot>=54||view.inventory.getItem(slot)==null)return;
+        if(!shopOwner(p)||slot<0||slot>=54||view.inventory.getItem(slot)==null)return;
         String category=view.editorCategory;
         List<String> selection=view.selection;
         boolean placing=view.placing;
         if(slot==51&&!placing&&!selection.isEmpty()){openMarketEditor(p,null,selection,true,0);return;}
-        if(slot==49){openAdmin(p);return;}
+        if(slot==49){shopGrid(p,0,false);return;}
         if(category==null){
             if(slot>=9&&slot<9+AISLES.size())openMarketEditor(p,AISLES.get(slot-9),selection,placing,0);
             return;
@@ -2134,7 +2316,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private boolean moveShopItem(CommandSender sender,String[] args) {
         if(args.length!=4 && args.length!=5){msg(sender,"/admin market move <objet> <position> [catégorie]");return true;}
         String key=args[2].toLowerCase(Locale.ROOT);
-        if(!SHOP.containsKey(key)){msg(sender,"Objet absent de la boutique.");return true;}
+        if(!listed(key)){msg(sender,"Objet absent de la boutique.");return true;}
         String source=shopCategoryFor(key);
         String target=args.length==4?source:AISLES.stream().filter(c->c.equalsIgnoreCase(args[4])).findFirst().orElse(null);
         if(target==null){msg(sender,"Catégories : "+String.join(", ",AISLES));return true;}
@@ -2148,6 +2330,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private boolean placeShopItems(CommandSender sender,List<String> selection,String target,List<String> order,int index){
+        if(!shopOwner(sender)||selection.stream().anyMatch(k->!listed(k)))return false;
         String snapshot=db.saveToString();
         Set<String> sources=new HashSet<>();
         for(String key:selection)sources.add(shopCategoryFor(key));
@@ -2166,7 +2349,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         }
         msg(sender,selection.size()+" article(s) déplacé(s) dans "+target+" en position "+(index+1)+".");return true;
     }
-    private void openShopSearch(Player p,int page){String q=shopSearch.getOrDefault(p.getUniqueId(),"").toLowerCase(Locale.ROOT).trim();List<Map.Entry<String,Material>> entries=SHOP.entrySet().stream().filter(e->e.getKey().contains(q)||shopDisplayName(e.getKey()).toLowerCase(Locale.ROOT).contains(q)).sorted(Comparator.comparing(e->shopDisplayName(e.getKey()),String.CASE_INSENSITIVE_ORDER)).toList();openShopEntries(p,"__SEARCH__",entries,page);}
+    private void openShopSearch(Player p,int page){String q=shopSearch.getOrDefault(p.getUniqueId(),"").toLowerCase(Locale.ROOT).trim();List<Map.Entry<String,Material>> entries=SHOP.entrySet().stream().filter(e->listed(e.getKey())).filter(e->e.getKey().contains(q)||shopDisplayName(e.getKey()).toLowerCase(Locale.ROOT).contains(q)).sorted(Comparator.comparing(e->shopDisplayName(e.getKey()),String.CASE_INSENSITIVE_ORDER)).toList();openShopEntries(p,"__SEARCH__",entries,page);}
     private void openShopEntries(Player p,String category,List<Map.Entry<String,Material>> entries,int page) {
         int pages=Math.max(1,(entries.size()+35)/36);
         page=Math.max(0,Math.min(page,pages-1));
@@ -2243,7 +2426,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     }
 
     private double rawShopSellPrice(String key) {
-        MarketUnit unit=MARKET_UNITS.get(key);
+        MarketUnit unit=pricingUnit(key);
         if(unit!=null) return rawShopSellPrice(unit.key())*unit.quantity();
         return Math.max(.01,db.getDouble("shop.sell-prices."+key,SHOP_PRICES.getOrDefault(key,.05)));
     }
@@ -2262,10 +2445,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private Map<String,Double> recipeSaleCaps=Map.of();
     private boolean recipePricingReady;
     private static final double MIN_SHOP_PRICE=MarketPolicy.MIN_PRICE;
-    private boolean safeSale(String key){return MarketPolicy.safeSale(recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY));}
+    private boolean safeSale(String key){return listed(key)&&MarketPolicy.safeSale(recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY));}
     private double shopSellPrice(String key){return Math.max(MIN_SHOP_PRICE,Math.min(Math.min(rawShopSellPrice(key),farmCaps.getOrDefault(key,Double.POSITIVE_INFINITY)),recipeSaleCaps.getOrDefault(key,Double.POSITIVE_INFINITY)));}
     private double shopBuyPrice(String key) {
-        MarketUnit unit=MARKET_UNITS.get(key);
+        MarketUnit unit=pricingUnit(key);
         if(unit!=null) return Math.max(MIN_SHOP_PRICE,shopBuyPrice(unit.key())*unit.quantity());
         double sell=rawShopSellPrice(key);
         return Math.max(MIN_SHOP_PRICE,Math.max(sell*1.5,db.getDouble("shop.buy-prices."+key,sell*2.8)));
@@ -2340,7 +2523,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         Map<String,Double> sales=new HashMap<>();
         for(String key:SHOP.keySet()){
             long count=Math.max(0,db.getLong("market.window-sold."+key,0));
-            MarketUnit unit=MARKET_UNITS.get(key);
+            MarketUnit unit=pricingUnit(key);
             sales.merge(unit==null?key:unit.key(),unit==null?(double)count:count*(double)unit.quantity(),Double::sum);
         }
         return sales;
@@ -2358,10 +2541,10 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private static final long FAST_MARKET_WINDOW=MarketPolicy.WINDOW_MILLIS;
     private void recordFastSales(Map<String,Long> quantities){
         long now=System.currentTimeMillis();Map<String,Double> normalized=new HashMap<>();
-        for(var e:quantities.entrySet()){MarketUnit unit=MARKET_UNITS.get(e.getKey());normalized.merge(unit==null?e.getKey():unit.key(),e.getValue()*(unit==null?1:unit.quantity()),Double::sum);}
+        for(var e:quantities.entrySet()){MarketUnit unit=pricingUnit(e.getKey());normalized.merge(unit==null?e.getKey():unit.key(),e.getValue()*(unit==null?1:unit.quantity()),Double::sum);}
         boolean changed=false;
         for(var e:normalized.entrySet()){
-            String key=e.getKey(),path="market.fast-sales-v2."+key;
+            String key=e.getKey(),path="market.fast-sales-v2."+key;if(frozen(key))continue;
             long second=now/1000L;
             long oldest=second-FAST_MARKET_WINDOW/1000L+1;
             var buckets=db.getConfigurationSection(path);
@@ -2405,11 +2588,12 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         double rate=idleIncreaseRate();if(rate==0)return;
         Map<String,Long> purchases=new HashMap<>();
         for(String key:SHOP.keySet()){
-            MarketUnit unit=MARKET_UNITS.get(key);String group=unit==null?key:unit.key();
+            MarketUnit unit=pricingUnit(key);String group=unit==null?key:unit.key();
             purchases.merge(group,core.lastShopPurchase(key),Math::max);
         }
         Map<String,Object> previous=new HashMap<>();int changes=0;
-        for(String key:purchases.keySet()){
+        for(String key:purchases.keySet()){ 
+            if(frozen(key))continue;
             String risePath="market.last-idle-rise."+key;
             if(!MarketPolicy.idleDue(now,initialized,purchases.get(key),db.getLong(risePath,0L)))continue;
             String sellPath="shop.sell-prices."+key,buyPath="shop.buy-prices."+key;
@@ -2431,7 +2615,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         Map<String,Double> sales=windowSalesByFamily();
         for(var entry:SHOP_PRICES.entrySet()) {
             String key=entry.getKey();
-            if(MARKET_UNITS.containsKey(key)) continue;
+            if(frozen(key)||pricingUnit(key)!=null) continue;
             double sold=sales.getOrDefault(key,0.0);
             double alreadyPriced=db.getDouble("market.priced-volume."+key,0);
             if(MarketPolicy.unpricedSales(sold,alreadyPriced)<=0)continue;
@@ -2532,7 +2716,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
     private boolean buyShop(Player p,String key,int amount){
         if(!recipePricingReady){msg(p,"Boutique temporairement indisponible.");return true;}
         Material material=SHOP.get(key);
-        if(material==null){msg(p,"Objet inconnu. Utilise /shop search <objet>.");return true;}
+        if(material==null||!listed(key)){msg(p,"Objet inconnu. Utilise /shop search <objet>.");return true;}
         if(amount<1 || amount>shopCapacity(p,material)){msg(p,"Place insuffisante ou quantité invalide.");return true;}
         Inventory test=Bukkit.createInventory(null,36);
         ItemStack[] contents=p.getInventory().getStorageContents();
@@ -2544,7 +2728,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             remaining-=batch;
         }
         double price=Math.round(shopBuyPrice(key)*amount*10000)/10000.0;if(!Double.isFinite(price)||price<=0||!tradeManager.shopPurchase(p,test.getStorageContents(),price,key)){msg(p,"Fonds Larry insuffisants. Prix: "+formatShopPrice(price)+" Larry.");return true;}List<Map<String,Object>> history=new ArrayList<>();for(Map<?,?> old:db.getMapList("market.history")){Map<String,Object> rowCopy=new LinkedHashMap<>();for(var x:old.entrySet())rowCopy.put(String.valueOf(x.getKey()),x.getValue());history.add(rowCopy);}Map<String,Object> buyRow=new LinkedHashMap<>();buyRow.put("type","ACHAT");buyRow.put("item",key);buyRow.put("amount",amount);buyRow.put("total",price);buyRow.put("player",p.getName());buyRow.put("time",System.currentTimeMillis());history.add(0,buyRow);if(history.size()>100)history=new ArrayList<>(history.subList(0,100));db.set("market.history",history);db.set("market.purchase-total",db.getLong("market.purchase-total",0L)+amount);save();msg(p,"Achat effectué: "+amount+" x "+key+" pour "+formatShopPrice(price)+" Larry.");return true;}
-    private boolean shop(CommandSender sender,String[] args){if(args.length==0){Player p=player(sender);if(p!=null)openShop(p);return true;}if(args[0].equalsIgnoreCase("sell")){Player p=player(sender);if(p==null)return true;int n=p.getInventory().getItemInMainHand().getAmount();if(args.length>1)try{n=Integer.parseInt(args[1]);}catch(NumberFormatException ex){n=0;}return sellShop(p,n);}if(args.length>=2&&args[0].equalsIgnoreCase("buy")){Player p=player(sender);if(p==null)return true;int n=1;if(args.length>2)try{n=Integer.parseInt(args[2]);}catch(NumberFormatException ex){n=0;}if(n<1||n>64){msg(p,"Quantité autorisée : 1 à 64.");return true;}return buyShop(p,args[1].toLowerCase(Locale.ROOT),n);}if(args.length<2||!args[0].equalsIgnoreCase("search")){msg(sender,"Usage: /shop | /shop search <objet> | /shop buy <clé> [quantité] | /shop sell [quantité]");return true;}String q=String.join(" ",Arrays.copyOfRange(args,1,args.length)).toLowerCase(Locale.ROOT);if(sender instanceof Player p){shopSearch.put(p.getUniqueId(),q);openShopSearch(p,0);return true;}List<String> found=SHOP.entrySet().stream().filter(e->e.getKey().contains(q)||e.getValue().name().toLowerCase(Locale.ROOT).contains(q)).limit(30).map(e->e.getKey()+" — Achat "+formatShopPrice(shopBuyPrice(e.getKey()))+" / vente "+formatShopPrice(shopSellPrice(e.getKey()))+" Larry/u").toList();msg(sender,found.isEmpty()?"Aucun objet correspondant.":"Résultats: "+String.join(" | ",found));return true;}
+    private boolean shop(CommandSender sender,String[] args){if(args.length==0){Player p=player(sender);if(p!=null)openShop(p);return true;}if(args[0].equalsIgnoreCase("sell")){Player p=player(sender);if(p==null)return true;int n=p.getInventory().getItemInMainHand().getAmount();if(args.length>1)try{n=Integer.parseInt(args[1]);}catch(NumberFormatException ex){n=0;}return sellShop(p,n);}if(args.length>=2&&args[0].equalsIgnoreCase("buy")){Player p=player(sender);if(p==null)return true;int n=1;if(args.length>2)try{n=Integer.parseInt(args[2]);}catch(NumberFormatException ex){n=0;}if(n<1||n>64){msg(p,"Quantité autorisée : 1 à 64.");return true;}return buyShop(p,args[1].toLowerCase(Locale.ROOT),n);}if(args.length<2||!args[0].equalsIgnoreCase("search")){msg(sender,"Usage: /shop | /shop search <objet> | /shop buy <clé> [quantité] | /shop sell [quantité]");return true;}String q=String.join(" ",Arrays.copyOfRange(args,1,args.length)).toLowerCase(Locale.ROOT);if(sender instanceof Player p){shopSearch.put(p.getUniqueId(),q);openShopSearch(p,0);return true;}List<String> found=SHOP.entrySet().stream().filter(e->listed(e.getKey())).filter(e->e.getKey().contains(q)||e.getValue().name().toLowerCase(Locale.ROOT).contains(q)).limit(30).map(e->e.getKey()+" — Achat "+formatShopPrice(shopBuyPrice(e.getKey()))+" / vente "+formatShopPrice(shopSellPrice(e.getKey()))+" Larry/u").toList();msg(sender,found.isEmpty()?"Aucun objet correspondant.":"Résultats: "+String.join(" | ",found));return true;}
     private boolean auction(CommandSender s,String[] a) {
         Player p=player(s);if(p==null)return true;
         if(!auctionsReady){msg(p,"Hôtel des ventes indisponible.");return true;}
@@ -2612,6 +2796,13 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         if(!(e.getView().getTopInventory().getHolder() instanceof LarryMenuHolder menuHolder))return;
         boolean cancelled=e.isCancelled();e.setCancelled(true);
         if(cancelled||!menuHolder.title.equals(title)||!(e.getWhoClicked() instanceof Player viewerAuth)||!core.authenticatedPlayer(viewerAuth))return;
+        if(OWNER_GRID.equals(title)||OWNER_EDIT.equals(title)){
+            int slot=e.getRawSlot();ClickType click=e.getClick();
+            if(shopOwner(viewerAuth)&&slot>=0&&slot<menuHolder.inventory.getSize()&&menuHolder.inventory.getItem(slot)!=null
+                &&(click==ClickType.LEFT||click==ClickType.RIGHT||click==ClickType.SHIFT_LEFT||click==ClickType.SHIFT_RIGHT))
+                nextMenuAction(viewerAuth,menuHolder.inventory,()->ownerClick(viewerAuth,menuHolder,slot,click));
+            return;
+        }
         if(title.equals("Larry | Organiser la boutique")){
             int slot=e.getRawSlot();
             nextMenuAction(viewerAuth,menuHolder.inventory,()->clickMarketEditor(viewerAuth,menuHolder,slot));
@@ -3134,8 +3325,8 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             case "helps" -> {if(n==1){var topics=new ArrayList<>(List.of("joueur","clan","quetes","economie"));if(staff)topics.add("modo");if(admin)topics.add("admin");choices=topics;}}
             case "shop" -> {
                 if(n==1)choices=List.of("search","buy","sell");
-                else if(n==2&&(first.equals("buy")||first.equals("search")))choices=SHOP.keySet();
-                else if(n==3&&first.equals("buy")&&SHOP.containsKey(second))choices=tabNumbers(64,1,2,4,8,16,32,64);
+                else if(n==2&&(first.equals("buy")||first.equals("search")))choices=SHOP.keySet().stream().filter(this::listed).toList();
+                else if(n==3&&first.equals("buy")&&listed(second))choices=tabNumbers(64,1,2,4,8,16,32,64);
                 else if(n==2&&first.equals("sell")&&p!=null&&isSellable(p.getInventory().getItemInMainHand())){
                     int count=p.getInventory().getItemInMainHand().getAmount();
                     List<String> sizes=new ArrayList<>(tabNumbers(count,1,2,4,8,16,32,64));sizes.add(Integer.toString(count));choices=sizes;
@@ -3207,9 +3398,18 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                 }
             }
             case "admin" -> {
-                if(admin){
-                    if(n==1)choices=List.of("rituel","bot","holo","help","journalmodo","market","reset","ip","event");
-                    else if(n==2)switch(first){
+                boolean owner=shopOwner(s);
+                if(n==1){
+                    var actions=new ArrayList<String>();
+                    if(admin)actions.addAll(List.of("rituel","bot","holo","help","journalmodo","reset","ip","event"));
+                    if(owner)actions.addAll(List.of("market","shop"));
+                    choices=actions;
+                }else if(first.equals("shop")){
+                    if(owner)choices=ownerSuggestions(a,second);
+                }else if(first.equals("market")&&!owner)return List.of();
+                else if(admin||owner&&first.equals("market")){
+
+                    if(n==2)switch(first){
                         case "bot" -> choices=List.of("add","list","move","remove","mode","inv");
                         case "holo" -> choices=List.of("add","list","move","remove","top");
                         case "market" -> choices=List.of("increase","edit","move");
@@ -3232,7 +3432,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
                     }
                     else if(n==3&&first.equals("market")){
                         if(second.equals("increase"))choices=List.of("0","0.5","1","2","5","10","100");
-                        else if(second.equals("move"))choices=SHOP.keySet();
+                        else if(second.equals("move"))choices=SHOP.keySet().stream().filter(this::listed).toList();
                     }else if(n==3&&first.equals("event")&&second.equals("start"))choices=List.of("melange","quiz","calcul","reaction");
                     else if(n==4&&first.equals("event")&&second.equals("start"))choices=TAB_MONEY;
                     else if(n==4&&first.equals("market")&&second.equals("move")&&SHOP.containsKey(a[2].toLowerCase(Locale.ROOT)))choices=tabNumbers(orderedShopKeys(shopCategoryFor(a[2].toLowerCase(Locale.ROOT))).size(),1,2,3,4,5,10,20,30);
