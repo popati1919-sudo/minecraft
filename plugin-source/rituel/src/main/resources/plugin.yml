@@ -1,5 +1,5 @@
 name: LarryRituel
-version: 1.0.2
+version: 1.0.3
 api-version: '26.4'
 main: ca.larrysmp.rituel.LarryRituel
 depend: [LarpersCoin]
