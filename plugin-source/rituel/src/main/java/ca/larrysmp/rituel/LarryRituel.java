@@ -499,7 +499,7 @@ public final class LarryRituel extends JavaPlugin implements Listener {
         if(t>=600&&t<760){
             if(t==600){
                 tone(Sound.ENTITY_LIGHTNING_BOLT_THUNDER,.9f);
-                p.spawnParticle(Particle.FLASH,anchor.clone().add(0,1,0),1);
+                p.spawnParticle(Particle.FLASH,anchor.clone().add(0,1,0),1,Color.fromRGB(0xffe8ac));
                 p.spawnParticle(Particle.EXPLOSION,anchor.clone().add(0,1,0),2);
                 p.sendTitle("§6§lL’ASCENSION","§fLa salle se souviendra de toi",5,50,15);
             }
