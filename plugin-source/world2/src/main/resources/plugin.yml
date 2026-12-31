@@ -1,0 +1,19 @@
+name: LarryWorld2
+version: 1.0.0
+main: ca.larrysmp.world2.LarryWorld2
+api-version: '1.21'
+authors: [Popati]
+description: Monde independant World2 reserve au groupe OWNER de Larry SMP.
+depend: [LuckPerms]
+commands:
+  world2:
+    description: Teleportation vers World2 et retour au Larry SMP.
+    usage: /world2 [spawn|main|setspawn|info]
+    aliases: [w2]
+permissions:
+  larryworld2.use:
+    description: Autorise l'acces au monde World2.
+    default: false
+  larryworld2.admin:
+    description: Autorise la gestion du monde World2.
+    default: false
