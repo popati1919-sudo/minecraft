@@ -157,6 +157,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         if(!getConfig().getBoolean("network.auth-only",false))smpSpawn=new LarrySmpSpawn(this);
         if(getConfig().getBoolean("network.auth-only",false))voidLobby=new LarryLobby(this);
         auth = new LarpersAuth(this);
+        if(smpSpawn!=null)getServer().getPluginManager().registerEvents(new OwnerMobs(this),this);
         features = new LarpersFeatures(this);
         try {
             if (!dataFile.isFile() || !new File(getDataFolder(),"features.yml").isFile()) throw new IOException("Initialisation des fichiers incomplète");

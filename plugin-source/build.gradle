@@ -1,7 +1,7 @@
 plugins { id 'java' }
 
 group = 'ca.larperscoin'
-version = '1.0.18'
+version = '1.0.19'
 
 repositories {
     maven { url = 'https://repo.papermc.io/repository/maven-public/' }
@@ -50,8 +50,9 @@ tasks.register('antiDuplicationTest', JavaExec) {
 tasks.named('check') { dependsOn 'antiDuplicationTest' }
 
 tasks.register('webInputPolicyTest', JavaExec) {
-    dependsOn webInputPolicyClasses
-    classpath = sourceSets.webInputPolicy.runtimeClasspath
+    dependsOn webInputPolicyClasses, tasks.named('jar')
+    // Exercise the deliverable without falling back to loose main classes.
+    classpath = files(sourceSets.webInputPolicy.output, tasks.named('jar').flatMap { it.archiveFile })
     mainClass = 'ca.larperscoin.smp.WebInputPolicyTest'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }

@@ -87,6 +87,8 @@ final class LarpersWebDashboard {
         if (plugin.getConfig().getBoolean("network.auth-only", false)
                 || !plugin.getConfig().getBoolean("web-admin.enabled", true)) return;
         try {
+            // Resolve the policy before accepting requests on the HTTP worker threads.
+            if(!WebInputPolicy.clean("/",128))throw new IOException("Validation web indisponible");
             // JDK HTTP server bounds slow requests and response writes (seconds).
             System.setProperty("sun.net.httpserver.maxReqTime","10");
             System.setProperty("sun.net.httpserver.maxRspTime","20");
@@ -165,6 +167,8 @@ final class LarpersWebDashboard {
             String dashboardUrl = port == 80 ? "http://" + bind : "http://" + bind + ":" + port;
             plugin.getLogger().info("Dashboard Larry actif sur " + dashboardUrl
                     + " (jeton dans plugins/LarpersCoin/web-admin.yml).");
+        } catch (LinkageError ex) {
+            plugin.getLogger().severe("Dashboard désactivé. Réinstaller le JAR complet de LarpersCoin, serveur arrêté, puis redémarrer. Classe indisponible : "+ex.getMessage());
         } catch (Exception ex) {
             plugin.getLogger().severe("Impossible de démarrer le dashboard web: " + ex.getMessage());
         }
