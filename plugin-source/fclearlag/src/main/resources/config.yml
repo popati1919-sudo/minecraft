@@ -1,0 +1,18 @@
+# FClearLag — durées en secondes de jeu à 20 TPS.
+automatique: true
+intervalle-secondes: 180
+age-minimum-secondes: 120
+lots-par-tick: 64
+mondes-exclus: [larry_auth_void]
+# Seuls ces matériaux ordinaires peuvent être retirés.
+materiaux:
+  - COBBLESTONE
+  - COBBLED_DEEPSLATE
+  - DIRT
+  - NETHERRACK
+  - TUFF
+  - GRANITE
+  - ANDESITE
+  - DIORITE
+  - ROTTEN_FLESH
+  - WHEAT_SEEDS

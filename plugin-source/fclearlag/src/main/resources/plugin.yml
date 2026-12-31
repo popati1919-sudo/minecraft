@@ -1,0 +1,15 @@
+name: FClearLag
+version: '1.0.0'
+main: ca.larrysmp.lag.FClearLag
+api-version: '26.4'
+author: Larry SMP
+description: Nettoyage progressif des ressources communes au sol
+commands:
+  fclearlag:
+    description: Consulte le prochain nettoyage et les TPS
+    aliases: [clearlag, fcl]
+    usage: /fclearlag help
+permissions:
+  larrysmp.fclearlag.admin:
+    description: Planifier ou annuler le nettoyage et recharger sa configuration
+    default: op

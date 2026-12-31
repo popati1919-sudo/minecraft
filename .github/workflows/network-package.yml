@@ -56,6 +56,17 @@ jobs:
         working-directory: plugin-source
         run: gradle --no-daemon clean build
 
+      - name: Compiler FClearLag
+        working-directory: plugin-source/fclearlag
+        run: gradle --no-daemon clean build
+
+      - name: Publier FClearLag
+        uses: actions/upload-artifact@v4
+        with:
+          name: FClearLag
+          path: plugin-source/fclearlag/build/libs/FClearLag.jar
+          if-no-files-found: error
+
       - name: Tester les plafonds de revente
         working-directory: plugin-source
         run: |
@@ -95,6 +106,8 @@ jobs:
           plugin_jar="$(find plugin-source/build/libs -maxdepth 1 -type f -name 'LarpersCoin-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"
           test -n "$plugin_jar"
           cp "$plugin_jar" "$ROOT/SMP/plugins/LarpersCoin.jar"
+          cp plugin-source/fclearlag/build/libs/FClearLag.jar "$ROOT/SMP/plugins/FClearLag.jar"
+          install -Dm644 "$ROOT/SMP/plugins/FClearLag.jar" Update/SMP/plugins/FClearLag.jar
           cp "$plugin_jar" "$ROOT/Lobby/plugins/LarpersCoin.jar"
 
           # EduGeyser + EduFloodgate: Minecraft Education et Bedrock via Velocity.
