@@ -79,7 +79,6 @@ public final class LarryWorld2 extends JavaPlugin implements Listener {
     }
 
     private boolean isOwner(Player player) {
-        if (player.hasPermission("larryworld2.admin") || player.isOp()) return true;
         User user = luckPerms.getUserManager().getUser(player.getUniqueId());
         return user != null && user.getInheritedGroups(user.getQueryOptions()).stream()
             .anyMatch(group -> group.getName().equalsIgnoreCase(ownerGroup));
