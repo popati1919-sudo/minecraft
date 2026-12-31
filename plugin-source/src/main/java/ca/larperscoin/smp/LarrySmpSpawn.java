@@ -43,14 +43,23 @@ final class LarrySmpSpawn implements Listener {
             player.sendMessage("§cLe monde du spawn est indisponible.");
             return;
         }
-        player.teleport(world.getSpawnLocation());
+        Location target=world.getSpawnLocation();
+        target.setYaw((float)plugin.getConfig().getDouble("smp-spawn.yaw",target.getYaw()));
+        target.setPitch(0);
+        if(!player.teleport(target))return;
         player.sendMessage("§aTéléportation au spawn.");
     }
 
-    void setSpawn(Player player) {
+    void setSpawn(Player player,boolean east) {
         World world = player.getWorld();
         Location location = player.getLocation().getBlock().getLocation().add(0.5, 0.0, 0.5);
-        world.setSpawnLocation(location);
+        if(!world.getName().equals(plugin.getConfig().getString("smp-spawn.survival-world","world"))){
+            player.sendMessage("§cPlace-toi dans le monde du SMP.");return;
+        }
+        location.setYaw(east?-90f:player.getLocation().getYaw());
+        if(!world.setSpawnLocation(location)){player.sendMessage("§cSpawn inchangé.");return;}
+        plugin.getConfig().set("smp-spawn.yaw",location.getYaw());
+        plugin.saveConfig();
         player.sendMessage("§aSpawn vanilla défini à " + location.getBlockX() + ", "
                 + location.getBlockY() + ", " + location.getBlockZ() + ".");
         plugin.getLogger().info(player.getName() + " a défini le spawn vanilla de " + world.getName()

@@ -56,6 +56,20 @@ jobs:
         working-directory: plugin-source
         run: gradle --no-daemon clean build
 
+      - name: Compiler LarryRituel
+        working-directory: plugin-source/rituel
+        run: gradle --no-daemon clean build
+
+      - name: Publier LarryRituel et Larry SMP
+        uses: actions/upload-artifact@v4
+        with:
+          name: Larry-Rituel
+          path: |
+            plugin-source/build/libs/LarpersCoin-*.jar
+            plugin-source/rituel/build/libs/LarryRituel.jar
+            plugin-source/rituel/README.md
+          if-no-files-found: error
+
       - name: Compiler FClearLag
         working-directory: plugin-source/fclearlag
         run: gradle --no-daemon clean build
@@ -106,6 +120,10 @@ jobs:
           plugin_jar="$(find plugin-source/build/libs -maxdepth 1 -type f -name 'LarpersCoin-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | head -n 1)"
           test -n "$plugin_jar"
           cp "$plugin_jar" "$ROOT/SMP/plugins/LarpersCoin.jar"
+          cp plugin-source/rituel/build/libs/LarryRituel.jar "$ROOT/SMP/plugins/LarryRituel.jar"
+          install -Dm644 "$ROOT/SMP/plugins/LarryRituel.jar" Update/SMP/plugins/LarryRituel.jar
+          cp plugin-source/rituel/README.md "$ROOT/RITUEL.md"
+          cp "$ROOT/RITUEL.md" Update/
           cp plugin-source/fclearlag/build/libs/FClearLag.jar "$ROOT/SMP/plugins/FClearLag.jar"
           install -Dm644 "$ROOT/SMP/plugins/FClearLag.jar" Update/SMP/plugins/FClearLag.jar
           cp "$plugin_jar" "$ROOT/Lobby/plugins/LarpersCoin.jar"

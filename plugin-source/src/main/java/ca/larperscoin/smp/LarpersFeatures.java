@@ -793,6 +793,11 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             return true;
         }
         if(!sender.isOp() && !sender.hasPermission("larpers.admin")) {msg(sender,"Sous-commande réservée aux administrateurs.");return true;}
+        if(args[0].equalsIgnoreCase("rituel")){
+            if(sender instanceof Player p && args.length==1 && Bukkit.getPluginManager().isPluginEnabled("LarryRituel"))p.performCommand("larryrituel:rituel installer");
+            else msg(sender,"Utilise /admin rituel en jeu sur le SMP.");
+            return true;
+        }
         if(args[0].equalsIgnoreCase("bot")||args[0].equalsIgnoreCase("holo"))return displays.command(sender,args);
         if(args[0].equalsIgnoreCase("journalmodo")) return showVisits(sender,args);
         if(args[0].equalsIgnoreCase("reset")) {
@@ -838,7 +843,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
 
     private List<String> adminGuidePages(){
         return List.of(
-            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/admin journalmodo [page] : visites\n/rank Alex : choisir son grade\n/setspawn : définir le point de spawn du SMP à ta position\n\nUtilise ces outils uniquement pour administrer.",
+            "§2GUIDE ADMIN§r\n\nLarry SMP\n\n/admin : menu complet\n/admin help : ce livre\n/admin journalmodo [page] : visites\n/rank Alex : choisir son grade\n/setspawn [east] : spawn\n/admin rituel : viser un panneau vide\n\nUtilise ces outils uniquement pour administrer.",
             "§2Inventaires§r\n\n/invsee Alex\nClic gauche sur une pile, puis sur sa destination. Deux piles sont échangées. Clic droit pour annuler. Le bas est ton sac. Hors service uniquement.",
             "§2Bots • création§r\n\n/admin bot add Milo\nCrée un bot en survie.\n/admin bot move Milo\nLe ramène près de toi.\n/admin bot list\nAffiche les noms.",
             "§2Bots • gestion§r\n\n/admin bot inv Milo\n/admin bot mode Milo creative\nModes : survival, adventure, creative, spectator.\nVide le sac avant /admin bot remove Milo.",
@@ -3125,6 +3130,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
         String own=p==null?null:clanOf(p.getUniqueId());
         Collection<String> choices=List.of();
         switch(cmd){
+            case "setspawn" -> {if(admin&&n==1)choices=List.of("east");}
             case "helps" -> {if(n==1){var topics=new ArrayList<>(List.of("joueur","clan","quetes","economie"));if(staff)topics.add("modo");if(admin)topics.add("admin");choices=topics;}}
             case "shop" -> {
                 if(n==1)choices=List.of("search","buy","sell");
@@ -3202,7 +3208,7 @@ public final class LarpersFeatures implements CommandExecutor, TabCompleter, Lis
             }
             case "admin" -> {
                 if(admin){
-                    if(n==1)choices=List.of("bot","holo","help","journalmodo","market","reset","ip","event");
+                    if(n==1)choices=List.of("rituel","bot","holo","help","journalmodo","market","reset","ip","event");
                     else if(n==2)switch(first){
                         case "bot" -> choices=List.of("add","list","move","remove","mode","inv");
                         case "holo" -> choices=List.of("add","list","move","remove","top");

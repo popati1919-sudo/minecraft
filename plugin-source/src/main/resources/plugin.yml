@@ -1,5 +1,5 @@
 name: LarpersCoin
-version: 1.0.17
+version: 1.0.18
 main: ca.larperscoin.smp.LarpersCoin
 load: STARTUP
 api-version: '26.4'
@@ -16,7 +16,7 @@ commands:
     usage: /spawn
   setspawn:
     description: Définir le point de spawn du SMP à sa position
-    usage: /setspawn
+    usage: /setspawn [east]
     permission: larpers.admin
   bed:
     description: Retourner à son lit de réapparition valide

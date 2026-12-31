@@ -77,6 +77,20 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     private LarpersWebDashboard webDashboard;
     private LarpersAuth auth;
     private LarrySmpSpawn smpSpawn;
+    private java.util.function.Predicate<org.bukkit.Location> ritualZone;
+    public void registerRitualZone(java.util.function.Predicate<org.bukkit.Location> zone){ritualZone=zone;}
+    public boolean ritualReady(Player p){return isEconomyPlayer(p)&&!features.watching(p);}
+    public boolean ritualTravel(Player p){return ritualReady(p)&&!travel.blocked(p);}
+    public boolean canBuyRitual(Player p){return ritualReady(p)&&balance(p.getUniqueId())>=1_000_000_000D;}
+    public boolean buyRitual(Player p){
+        if(!canBuyRitual(p))return false;
+        UUID id=p.getUniqueId();
+        var history=data.getStringList("transactions");
+        appendTransaction("RITUAL_SIGN",id,new UUID(0,0),1_000_000_000D);
+        if(changeBalanceSaved(id,-1_000_000_000D))return true;
+        data.set("transactions",history);
+        return false;
+    }
     private LarryTravel travel;
     LarryTravel travel(){return travel;}
     private LarryLobby voidLobby;
@@ -175,7 +189,8 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     void routeNewPlayerToSpawn(Player player){if(smpSpawn!=null)smpSpawn.firstArrival(player);}
 
     // Protection du spawn uniquement, sans claims ni restriction des bases.
-    private boolean protectedSpawn(org.bukkit.Location location) {
+    public boolean protectedSpawn(org.bukkit.Location location) {
+        if(ritualZone!=null&&ritualZone.test(location))return true;
         if (!getConfig().getBoolean("security.spawn.enabled", true)
                 || getConfig().getBoolean("network.auth-only", false)
                 || location.getWorld() == null
@@ -270,6 +285,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
 
     @Override
     public void onDisable() {
+        ritualZone=null;
         if(travel!=null)travel.shutdown();
         if (features != null) features.shutdown();
         if (antiCheat != null) antiCheat.shutdown();
@@ -618,9 +634,9 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
                     if(!isLpcAdminSender(sender)){reply(sender,"Permission insuffisante.");return true;}
                     Player player=requirePlayer(sender);
                     if(player!=null){
-                        if(args.length!=0)reply(sender,"Usage : /setspawn");
+                        if(args.length>1||args.length==1&&!args[0].equalsIgnoreCase("east"))reply(sender,"Usage : /setspawn [east]");
                         else if(smpSpawn==null)reply(sender,"Village désactivé.");
-                        else smpSpawn.setSpawn(player);
+                        else smpSpawn.setSpawn(player,args.length==1);
                     }
                     return true;
                 }
