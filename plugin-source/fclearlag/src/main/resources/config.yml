@@ -1,19 +1,2 @@
-# FClearLag — durées en secondes de jeu à 20 TPS.
+# Tous les objets au sol des zones chargées toutes les 10 minutes.
 automatique: true
-intervalle-secondes: 180
-age-minimum-secondes: 120
-lots-par-tick: 64
-mondes-exclus: [larry_auth_void]
-# Cette liste concerne les blocs et créatures uniquement.
-# Les objets jetés par les joueurs ont tous un délai distinct de 10 minutes.
-materiaux:
-  - COBBLESTONE
-  - COBBLED_DEEPSLATE
-  - DIRT
-  - NETHERRACK
-  - TUFF
-  - GRANITE
-  - ANDESITE
-  - DIORITE
-  - ROTTEN_FLESH
-  - WHEAT_SEEDS

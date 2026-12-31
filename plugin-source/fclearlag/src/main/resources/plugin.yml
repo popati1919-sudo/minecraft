@@ -1,10 +1,10 @@
 name: FClearLag
-version: '1.0.1'
+version: '1.1.0'
 main: ca.larrysmp.lag.FClearLag
 api-version: '26.4'
 author: Larry SMP
 softdepend: [LarpersCoin]
-description: Nettoyage progressif des ressources communes au sol
+description: Nettoyage global des objets au sol
 commands:
   fclearlag:
     description: Consulte le prochain nettoyage et les TPS

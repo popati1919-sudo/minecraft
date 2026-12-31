@@ -1,11 +1,11 @@
-# FClearLag 1.0.1
+# FClearLag 1.1.0
 
-Installer un seul FClearLag.jar dans SMP/plugins et redémarrer Paper. Le réseau distribué inclut le plugin dans le SMP.
+Remplacer le JAR dans SMP/plugins et redémarrer Paper. Seul le réglage automatique est encore utilisé.
 
-Chaque pile jetée volontairement par un joueur, même précieuse, expire après dix minutes réelles. Les objets de mort ne sont pas ciblés. Un ramassage arrête le suivi. Le délai reste enregistré sur l’entité lors des redémarrages et des déchargements. Une pile expirée en zone déchargée est traitée à son retour. Le joueur connecté reçoit des rappels à 1 minute, 30, 10, 5, 4, 3, 2 et 1 secondes puis le nombre supprimé. Les rappels exigent une zone chargée.
+Toutes les dix minutes à partir du démarrage, le SMP supprime ensemble toutes les entités Item chargées dans tous ses mondes, y compris les objets précieux, les butins de mort et les objets de fermes ou jetés à la dernière seconde. Les inventaires et coffres restent intacts. Les zones déchargées sont ignorées. La disparition naturelle par âge est suspendue pendant le mode automatique.
 
-Les ressources ordinaires issues de blocs et créatures suivent le cycle séparé de config.yml avec annonces publiques. Le réglage automatique contrôle les deux systèmes. Les mondes exclus sont ignorés.
+Tous les joueurs reçoivent les rappels à 1 minute, 30, 10, 5, 4, 3, 2 et 1 secondes puis le total supprimé.
 
-Tous peuvent utiliser /fcl status et /fcl help. La console, les OP, les admins LarpersCoin (larpers.admin) et les détenteurs de larrysmp.fclearlag.admin peuvent utiliser /fcl reload, /fcl clear et /fcl cancel. Ces deux dernières commandes concernent uniquement les ressources ordinaires.
+/fcl status et /fcl help sont publics. Les administrateurs Larry SMP, les OP et les détenteurs de larrysmp.fclearlag.admin peuvent lancer /fcl clear avec préavis de dix secondes, reporter via /fcl cancel et recharger via /fcl reload. Chaque intervention réinitialise le cycle après exécution.
 
-Compiler avec Gradle et Java 25 via gradle clean build.
+Compiler avec Java 25 et Gradle via gradle clean build.
