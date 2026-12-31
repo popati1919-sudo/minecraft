@@ -1,0 +1,28 @@
+plugins { id 'java' }
+
+group = 'ca.larrysmp'
+version = '1.0.0'
+
+repositories {
+    maven { url = 'https://repo.papermc.io/repository/maven-public/' }
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly 'io.papermc.paper:paper-api:26.4.1.build.+'
+    compileOnly 'net.luckperms:api:5.4'
+}
+
+java {
+    toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+jar {
+    archiveBaseName = 'LarryWorld2'
+    archiveVersion = project.version
+}
