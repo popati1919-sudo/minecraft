@@ -19,7 +19,8 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class LarryRituel extends JavaPlugin implements Listener {
-    private static final int X=-43,Y=71,Z=-66;
+    private int X=-43,Y=71,Z=-66;
+    private double floorY=71;
     private static final String GATE="gate", TEMP="draft", PRICE="1 000 000 000";
     private static final BlockFace[] SIDES={BlockFace.NORTH,BlockFace.SOUTH,BlockFace.EAST,BlockFace.WEST};
     private LarpersCoin core;
@@ -38,6 +39,10 @@ public final class LarryRituel extends JavaPlugin implements Listener {
     @Override public void onEnable(){
         core=(LarpersCoin)Bukkit.getPluginManager().getPlugin("LarpersCoin");
         world=core.getConfig().getString("smp-spawn.survival-world","world");
+        X=getConfig().getInt("centre.x",X);
+        Y=getConfig().getInt("centre.y",Y);
+        Z=getConfig().getInt("centre.z",Z);
+        floorY=Y;
         key=new NamespacedKey(this,"owner");
         core.registerRitualZone(this::room);
         Bukkit.getPluginManager().registerEvents(this,this);
@@ -49,7 +54,7 @@ public final class LarryRituel extends JavaPlugin implements Listener {
     }
     private boolean room(Location l){
         return l.getWorld()!=null&&world.equals(l.getWorld().getName())&&Math.abs(l.getBlockX()-X)<=3
-            &&Math.abs(l.getBlockZ()-Z)<=3&&l.getBlockY()>=Y-1&&l.getBlockY()<=Y+3;
+            &&Math.abs(l.getBlockZ()-Z)<=3&&l.getBlockY()>=Y-2&&l.getBlockY()<=Y+4;
     }
     private String tag(Block b){
         if(!b.getType().name().endsWith("_SIGN")||!(b.getState() instanceof Sign s))return "";
@@ -61,6 +66,26 @@ public final class LarryRituel extends JavaPlugin implements Listener {
     }
     @Override public boolean onCommand(CommandSender sender,Command c,String alias,String[] args){
         if(!(sender instanceof Player p))return true;
+        if(args.length==1&&core.isLpcAdmin(p)&&(args[0].equalsIgnoreCase("centre")||args[0].equalsIgnoreCase("diagnostic"))){
+            if(guest!=null){p.sendMessage("§cAttends la fin du rituel.");return true;}
+            if(!p.getWorld().getName().equals(world)){p.sendMessage("§cRejoins le monde "+world+".");return true;}
+            int oldX=X,oldY=Y,oldZ=Z;
+            double oldFloor=floorY;
+            boolean set=args[0].equalsIgnoreCase("centre");
+            if(set){
+                Location l=p.getLocation();
+                X=l.getBlockX();Y=(int)Math.ceil(l.getY()-0.01);Z=l.getBlockZ();
+            }
+            if(!checkRoom(p.getWorld(),p,true)){
+                X=oldX;Y=oldY;Z=oldZ;floorY=oldFloor;
+                if(set)p.sendMessage("§eAncien centre conservé.");
+            }else if(set){
+                getConfig().set("centre.x",X);getConfig().set("centre.y",Y);getConfig().set("centre.z",Z);
+                saveConfig();
+                p.sendMessage("§aCentre enregistré. Le panneau d'entrée reste actif.");
+            }
+            return true;
+        }
         if(args.length==1&&args[0].equalsIgnoreCase("annuler")&&selecting.remove(p.getUniqueId())!=null){
             p.sendMessage("§eSélection annulée.");return true;
         }
@@ -82,8 +107,9 @@ public final class LarryRituel extends JavaPlugin implements Listener {
         selecting.put(p.getUniqueId(),System.nanoTime());
         p.sendMessage("§e"+reason+" Fais un clic droit sur le panneau vide dans les 30 s pour l’activer. /rituel annuler pour quitter.");
     }
-    private static boolean inside(int x,int y,int z){
-        return x>=X-2&&x<=X+2&&z>=Z-2&&z<=Z+2&&y>=Y&&y<=Y+2;
+    private boolean inside(int x,int y,int z){
+        int base=(int)Math.ceil(floorY);
+        return x>=X-2&&x<=X+2&&z>=Z-2&&z<=Z+2&&y>=base&&y<=base+2;
     }
     private void install(Player p,Block b,boolean clicked){
         if(!core.isLpcAdmin(p)||p==guest)return;
@@ -93,7 +119,7 @@ public final class LarryRituel extends JavaPlugin implements Listener {
         if(GATE.equals(id)){p.sendMessage("§aCe panneau est déjà actif.");return;}
         if(!id.isEmpty()){p.sendMessage("§cPanneau personnel ou réservé.");return;}
         if(inside(b.getX(),b.getY(),b.getZ())){
-            p.sendMessage("§cPanneau dans la salle. Place-le hors de la zone X -45 à -41, Y 71 à 73, Z -68 à -64.");return;
+            p.sendMessage("§cPlace ce panneau en dehors de la salle du rituel.");return;
         }
         if(sign.isWaxed()){p.sendMessage("§cCe panneau est ciré. Utilise un nouveau panneau.");return;}
         for(Side side:Side.values())for(String line:sign.getSide(side).getLines())
@@ -113,18 +139,54 @@ public final class LarryRituel extends JavaPlugin implements Listener {
         p.sendMessage(mark(sign,GATE)?"§aPanneau du rituel activé.":"§cInstallation impossible.");
     }
     private boolean slot(Block b,BlockFace face){
-        if(!room(b.getLocation())||b.getY()<Y||b.getY()>Y+2||!b.getType().isAir())return false;
+        if(!inside(b.getX(),b.getY(),b.getZ())||!b.getType().isAir())return false;
         int dx=b.getX()-X,dz=b.getZ()-Z;
-        return Math.max(Math.abs(dx),Math.abs(dz))==2 && dx*face.getModX()+dz*face.getModZ()==-2
-            &&b.getRelative(face.getOppositeFace()).getType().isOccluding();
+        int radius=Math.max(Math.abs(dx),Math.abs(dz));
+        if(radius<1||dx*face.getModX()+dz*face.getModZ()!=-radius)return false;
+        Block wall=b.getRelative(face.getOppositeFace());
+        if(!wall.getType().isSolid()||wall.getState() instanceof Sign)return false;
+        WallSign data=(WallSign)Material.OAK_WALL_SIGN.createBlockData();
+        data.setFacing(face);
+        return data.isSupported(b.getLocation());
     }
-    private boolean available(World w){
-        for(BlockFace face:SIDES)for(int i=-2;i<=2;i++)for(int y=Y;y<=Y+2;y++){
-            Block b=w.getBlockAt(X-2*face.getModX()+i*face.getModZ(),y,Z-2*face.getModZ()+i*face.getModX());
+    private int countSlots(World w){
+        int count=0;
+        for(int x=X-2;x<=X+2;x++)for(int z=Z-2;z<=Z+2;z++)for(int y=(int)Math.ceil(floorY);y<=Math.ceil(floorY)+2;y++){
+            Block b=w.getBlockAt(x,y,z);
             if(TEMP.equals(tag(b)))b.setType(Material.AIR,false);
-            if(slot(b,face))return true;
+            for(BlockFace face:SIDES)if(slot(b,face)){count++;break;}
         }
-        return false;
+        return count;
+    }
+    private boolean checkRoom(World w,Player p,boolean report){
+        if(Y-2<w.getMinHeight()||Y+3>=w.getMaxHeight()){p.sendMessage("§cHauteur incorrecte. Aucun débit.");return false;}
+        String pos=X+" "+Y+" "+Z;
+        // Accept the feet coordinate, the floor block or a one-block offset.
+        boolean floor=false;
+        for(int y:new int[]{Y-1,Y,Y-2}){
+            Block b=w.getBlockAt(X,y,Z);
+            if(!b.getType().isSolid()||b.isPassable()||b.getState() instanceof Sign)continue;
+            var box=b.getBoundingBox();
+            if(box.getWidthX()<.61||box.getWidthZ()<.61||box.getMaxY()>y+1.001)continue;
+            double top=box.getMaxY();
+            boolean clear=true;
+            for(int h=y+1;h<=Math.floor(top+2.74);h++){
+                Block space=w.getBlockAt(X,h,Z);
+                if(!space.isPassable()||space.isLiquid()||space.getType().name().contains("FIRE")){
+                    clear=false;break;
+                }
+            }
+            if(clear){floorY=top;floor=true;break;}
+        }
+        if(!floor){
+            p.sendMessage("§cSol ou hauteur incorrecte au centre "+pos+". Laisse 3 blocs libres au-dessus du sol. Aucun débit.");return false;
+        }
+        int slots=countSlots(w);
+        if(slots==0){
+            p.sendMessage("§cAucune place libre sur un mur autour de "+pos+". Vérifie le centre avec /rituel centre (admin). Aucun débit.");return false;
+        }
+        if(report)p.sendMessage("§aCentre "+X+" "+floorY+" "+Z+" • "+slots+" emplacements libres.");
+        return true;
     }
     private void enter(Player p,Block gate){
         if(guest!=null){p.sendMessage("§eLa salle est occupée.");return;}
@@ -142,13 +204,8 @@ public final class LarryRituel extends JavaPlugin implements Listener {
         if(!core.ritualTravel(p))return;
         if(p.isInsideVehicle()||p.isGliding()||p.isFlying()){p.sendMessage("§ePose-toi au sol avant le rituel.");return;}
         World w=gate.getWorld();
-        Location center=new Location(w,X+.5,Y,Z+.5,-90,0);
-        if(!w.getBlockAt(X,Y-1,Z).getType().isOccluding()||!available(w)){
-            p.sendMessage("§cSalle pleine ou support manquant. Aucun débit.");return;
-        }
-        for(int i=0;i<3;i++)if(!w.getBlockAt(X,Y+i,Z).getType().isAir()){
-            p.sendMessage("§cLe centre doit être libre sur trois blocs.");return;
-        }
+        if(!checkRoom(w,p,false))return;
+        Location center=new Location(w,X+.5,floorY,Z+.5,-90,0);
         back=p.getLocation();
         if(!p.teleport(center)){p.sendMessage("§cTéléportation refusée. Aucun débit.");return;}
         guest=p;anchor=center;ticks=0;

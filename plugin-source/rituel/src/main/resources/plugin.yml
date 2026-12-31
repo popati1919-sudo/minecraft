@@ -1,9 +1,9 @@
 name: LarryRituel
-version: 1.0.1
+version: 1.0.2
 api-version: '26.4'
 main: ca.larrysmp.rituel.LarryRituel
 depend: [LarpersCoin]
 commands:
   rituel:
     description: Annuler le rituel ou installer le panneau du spawn
-    usage: /rituel annuler
+    usage: /rituel annuler|centre|diagnostic
