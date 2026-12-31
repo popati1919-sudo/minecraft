@@ -86,8 +86,15 @@ public final class FClearLag extends JavaPlugin implements Listener {
             String next=automatic||manual?"dans "+remaining()+" s":"désactivé";
             sender.sendMessage(PREFIX+"Nettoyage global "+next+" • TPS sur 1 min : "+String.format(Locale.ROOT,"%.1f",Math.min(20,Bukkit.getTPS()[0])));
         }else if(action.equals("help")){
-            sender.sendMessage(PREFIX+"/fcl status — tous les objets au sol des zones chargées sont supprimés ensemble toutes les 10 minutes.");
-            if(admin(sender))sender.sendMessage(PREFIX+"/fcl clear (préavis de 10 s), cancel ou reload.");
+            sender.sendMessage(PREFIX+"§aFClearLag §7• §fCommandes pour tous");
+            sender.sendMessage("§a/fcl help §7— Afficher toutes les commandes.");
+            sender.sendMessage("§a/fcl §7ou §a/fcl status §7— Voir le délai et les TPS.");
+            sender.sendMessage("§6Administration §7• "+(admin(sender)?"§aAccès autorisé":"§cAccès réservé"));
+            sender.sendMessage("§e/fcl clear §7— Supprimer les objets au sol après 10 s.");
+            sender.sendMessage("§e/fcl cancel §7— Annuler le passage prévu et relancer le cycle si actif.");
+            sender.sendMessage("§e/fcl reload §7— Relire config.yml et réinitialiser le délai.");
+            sender.sendMessage("§7Alias de /fcl §f/clearlag §7et §f/fclearlag");
+            sender.sendMessage("§7Cycle automatique de 10 min • Tous les objets au sol des zones chargées.");
         }else if(!admin(sender))sender.sendMessage(PREFIX+"Permission requise.");
         else switch(action){
             case "clear" -> {
