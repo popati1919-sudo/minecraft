@@ -4,7 +4,8 @@ intervalle-secondes: 180
 age-minimum-secondes: 120
 lots-par-tick: 64
 mondes-exclus: [larry_auth_void]
-# Seuls ces matériaux ordinaires peuvent être retirés.
+# Cette liste concerne les blocs et créatures uniquement.
+# Les objets jetés par les joueurs ont tous un délai distinct de 10 minutes.
 materiaux:
   - COBBLESTONE
   - COBBLED_DEEPSLATE

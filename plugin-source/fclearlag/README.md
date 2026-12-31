@@ -1,11 +1,11 @@
-# FClearLag
+# FClearLag 1.0.1
 
-Placer FClearLag.jar dans SMP/plugins et redémarrer. Réglages dans plugins/FClearLag/config.yml.
+Installer un seul FClearLag.jar dans SMP/plugins et redémarrer Paper. Le réseau distribué inclut le plugin dans le SMP.
 
-- /fcl status affiche les TPS et le prochain passage.
-- /fcl clear lance un compte à rebours de dix secondes.
-- /fcl cancel annule le passage et réinitialise le délai.
-- /fcl reload recharge les paramètres.
-- Les trois dernières commandes exigent larrysmp.fclearlag.admin (op par défaut).
+Chaque pile jetée volontairement par un joueur, même précieuse, expire après dix minutes réelles. Les objets de mort ne sont pas ciblés. Un ramassage arrête le suivi. Le délai reste enregistré sur l’entité lors des redémarrages et des déchargements. Une pile expirée en zone déchargée est traitée à son retour. Le joueur connecté reçoit des rappels à 1 minute, 30, 10, 5, 4, 3, 2 et 1 secondes puis le nombre supprimé. Les rappels exigent une zone chargée.
 
-Le nettoyage s'applique aussi en mode manuel aux seules piles admissibles. Il suit les objets des événements BlockDropItemEvent et EntityDropItemEvent des créatures, jamais ceux jetés directement par les joueurs. Les objets déjà présents au démarrage ou rechargés après déchargement du chunk ne sont plus suivis. Les fusions avec une pile inconnue sont écartées. Aucun chargement forcé de chunk. Les durées sont en ticks de jeu. Le nettoyage ne restaure pas les objets retirés et ne résout pas toutes les causes de ralentissement.
+Les ressources ordinaires issues de blocs et créatures suivent le cycle séparé de config.yml avec annonces publiques. Le réglage automatique contrôle les deux systèmes. Les mondes exclus sont ignorés.
+
+Tous peuvent utiliser /fcl status et /fcl help. La console, les OP, les admins LarpersCoin (larpers.admin) et les détenteurs de larrysmp.fclearlag.admin peuvent utiliser /fcl reload, /fcl clear et /fcl cancel. Ces deux dernières commandes concernent uniquement les ressources ordinaires.
+
+Compiler avec Gradle et Java 25 via gradle clean build.

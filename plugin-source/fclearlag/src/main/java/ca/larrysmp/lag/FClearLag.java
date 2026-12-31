@@ -2,6 +2,7 @@ package ca.larrysmp.lag;
 
 import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import java.util.*;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.*;
 import org.bukkit.command.*;
 import org.bukkit.entity.*;
@@ -20,7 +21,109 @@ public final class FClearLag extends JavaPlugin implements Listener {
     private static final String ADMIN="larrysmp.fclearlag.admin";
     private static final String PREFIX="§2§lLarry §8» §f";
 
+    private NamespacedKey deadlineKey,ownerKey;
+    private final NavigableMap<Long,Set<UUID>> deadlines=new TreeMap<>();
+    private final Map<UUID,Drop> drops=new HashMap<>();
+    private final Map<UUID,Integer> deleted=new HashMap<>();
+    private long lastSecond;
+    private record Drop(long due,UUID owner){}
+    private static final int[] WARNINGS={60,30,10,5,4,3,2,1};
+    private static boolean warning(int seconds){
+        for(int t:WARNINGS)if(t==seconds)return true;
+        return false;
+    }
+    private static String duration(int seconds){return seconds==60?"1 minute":seconds+" s";}
+    private boolean admin(CommandSender sender){
+        if(sender instanceof ConsoleCommandSender)return true;
+        if(!(sender instanceof Player player))return false;
+        if(player.hasPermission(ADMIN))return true;
+        var plugin=Bukkit.getPluginManager().getPlugin("LarpersCoin");
+        if(plugin==null||!plugin.isEnabled())return false;
+        try{
+            return Boolean.TRUE.equals(plugin.getClass().getMethod("isLpcAdmin",Player.class).invoke(plugin,player));
+        }catch(ReflectiveOperationException ex){return false;}
+    }
+    private static long deadline(long nowMillis){return (nowMillis+999L)/1000L+600L;}
+    private void forget(UUID id){
+        Drop old=drops.remove(id);
+        if(old==null)return;
+        Set<UUID> group=deadlines.get(old.due());
+        if(group!=null){
+            group.remove(id);
+            if(group.isEmpty())deadlines.remove(old.due());
+        }
+    }
+    private void remember(Item item,Drop d){
+        UUID id=item.getUniqueId();
+        forget(id);
+        tracked.remove(id);
+        drops.put(id,d);
+        deadlines.computeIfAbsent(d.due(),k->new LinkedHashSet<>()).add(id);
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void thrown(org.bukkit.event.player.PlayerDropItemEvent event){
+        Item item=event.getItemDrop();
+        if(!automatic||excluded.contains(item.getWorld().getName())||item.isUnlimitedLifetime()||item.isInvulnerable())return;
+        Drop d=new Drop(deadline(System.currentTimeMillis()),event.getPlayer().getUniqueId());
+        var p=item.getPersistentDataContainer();
+        p.set(deadlineKey,PersistentDataType.LONG,d.due());
+        p.set(ownerKey,PersistentDataType.STRING,d.owner().toString());
+        remember(item,d);
+    }
+    private void restore(Item item){
+        var p=item.getPersistentDataContainer();
+        Long due=p.get(deadlineKey,PersistentDataType.LONG);
+        String owner=p.get(ownerKey,PersistentDataType.STRING);
+        if(due==null||owner==null)return;
+        try{remember(item,new Drop(due,UUID.fromString(owner)));}catch(IllegalArgumentException ignored){}
+    }
+    @EventHandler public void added(com.destroystokyo.paper.event.entity.EntityAddToWorldEvent e){
+        if(e.getEntity() instanceof Item item)restore(item);
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void preventEarlyDespawn(ItemDespawnEvent e){
+        if(automatic&&drops.containsKey(e.getEntity().getUniqueId())&&!excluded.contains(e.getEntity().getWorld().getName()))e.setCancelled(true);
+    }
+    @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
+    public void separateTimers(ItemMergeEvent e){
+        if(!Objects.equals(drops.get(e.getEntity().getUniqueId()),drops.get(e.getTarget().getUniqueId())))e.setCancelled(true);
+    }
+    private void tell(UUID owner,String text){
+        Player p=Bukkit.getPlayer(owner);
+        if(p!=null)p.sendMessage(PREFIX+text);
+    }
+    private void reminders(){
+        long now=System.currentTimeMillis()/1000L;
+        if(now==lastSecond)return;
+        lastSecond=now;
+        if(!automatic)return;
+        for(int seconds:WARNINGS){
+            Set<UUID> owners=new HashSet<>();
+            for(UUID id:deadlines.getOrDefault(now+seconds,Set.of()))owners.add(drops.get(id).owner());
+            for(UUID owner:owners)tell(owner,"§eObjets jetés : suppression dans "+duration(seconds)+". Ramasse-les !");
+        }
+        deleted.forEach((owner,count)->tell(owner,"§cObjets jetés supprimés : "+count+"."));
+        deleted.clear();
+    }
+    private void expire(){
+        if(!automatic)return;
+        long now=System.currentTimeMillis()/1000L;
+        for(int i=0;i<batch&&!deadlines.isEmpty()&&deadlines.firstKey()<=now;i++){
+            UUID id=deadlines.firstEntry().getValue().iterator().next();
+            Drop d=drops.get(id);
+            forget(id);
+            if(!(Bukkit.getEntity(id) instanceof Item item)||!item.isValid()||item.isUnlimitedLifetime()
+                    ||item.isInvulnerable()||excluded.contains(item.getWorld().getName()))continue;
+            int amount=item.getItemStack().getAmount();
+            item.remove();
+            deleted.merge(d.owner(),amount,Integer::sum);
+        }
+    }
     @Override public void onEnable(){
+        deadlineKey=new NamespacedKey(this,"due");
+        ownerKey=new NamespacedKey(this,"owner");
+        lastSecond=System.currentTimeMillis()/1000L;
+        for(World world:Bukkit.getWorlds())for(Item item:world.getEntitiesByClass(Item.class))restore(item);
         saveDefaultConfig();
         configure();
         Bukkit.getPluginManager().registerEvents(this,this);
@@ -73,13 +176,13 @@ public final class FClearLag extends JavaPlugin implements Listener {
         else tracked.computeIfPresent(target.getUniqueId(),(id,start)->target.getTicksLived());
     }
     @EventHandler public void removed(EntityRemoveFromWorldEvent e){
-        if(e.getEntity() instanceof Item i)tracked.remove(i.getUniqueId());
+        if(e.getEntity() instanceof Item i){tracked.remove(i.getUniqueId());forget(i.getUniqueId());}
     }
     private void second(){
         if(!work.isEmpty()||(!automatic&&!manual))return;
         remaining--;
-        if(remaining==30||remaining==10||remaining==5){
-            if(!tracked.isEmpty()||manual)announce("Nettoyage des ressources communes au sol dans "+remaining+" s.");
+        if(warning(remaining)){
+            if(!tracked.isEmpty()||manual)announce("Nettoyage des ressources communes au sol dans "+duration(remaining)+".");
         }
         if(remaining<=0){
             stacks=units=0;
@@ -91,6 +194,8 @@ public final class FClearLag extends JavaPlugin implements Listener {
         }
     }
     private void process(){
+        reminders();
+        expire();
         if(work.isEmpty())return;
         for(int i=0;i<batch&&!work.isEmpty();i++){
             UUID id=work.removeFirst();
@@ -103,7 +208,7 @@ public final class FClearLag extends JavaPlugin implements Listener {
             item.remove();tracked.remove(id);stacks++;units+=amount;
         }
         if(work.isEmpty()){
-            if(manual||stacks>0)announce("Nettoyage terminé : "+units+" objets retirés ("+stacks+" piles).");
+            if(manual||stacks>0)announce("Nettoyage terminé • Objets supprimés : "+units+" ("+stacks+" piles).");
             reset();
         }
     }
@@ -111,12 +216,13 @@ public final class FClearLag extends JavaPlugin implements Listener {
         String action=args.length==0?"status":args[0].toLowerCase(Locale.ROOT);
         if(action.equals("status")){
             String next=!work.isEmpty()?"en cours":automatic||manual?"dans "+remaining+" s":"désactivé";
-            sender.sendMessage(PREFIX+"Nettoyage "+next+" • "+tracked.size()+" piles suivies • âge minimum "+age/20+" s.");
+            sender.sendMessage(PREFIX+"Ressources communes : nettoyage "+next+" • "+tracked.size()+" piles suivies • âge minimum "+age/20+" s.");
+            sender.sendMessage(PREFIX+"Objets jetés : 10 minutes par pile • "+drops.size()+" piles suivies.");
             sender.sendMessage(PREFIX+"TPS sur 1 min : "+String.format(Locale.ROOT,"%.1f",Math.min(20,Bukkit.getTPS()[0])));
         }else if(action.equals("help")){
             sender.sendMessage(PREFIX+"/fclearlag status — délai, piles suivies et TPS.");
-            if(sender.hasPermission(ADMIN))sender.sendMessage(PREFIX+"/fclearlag clear (préavis de 10 s), cancel ou reload.");
-        }else if(!sender.hasPermission(ADMIN))sender.sendMessage(PREFIX+"Permission requise.");
+            if(admin(sender))sender.sendMessage(PREFIX+"/fclearlag clear (préavis de 10 s), cancel ou reload.");
+        }else if(!admin(sender))sender.sendMessage(PREFIX+"Permission requise.");
         else switch(action){
             case "clear" -> {
                 if(manual||!work.isEmpty()||(automatic&&remaining<=10))sender.sendMessage(PREFIX+"Nettoyage déjà prévu ou en cours.");
@@ -134,7 +240,7 @@ public final class FClearLag extends JavaPlugin implements Listener {
     @Override public List<String> onTabComplete(CommandSender sender,Command cmd,String alias,String[] args){
         if(args.length!=1)return List.of();
         var actions=new ArrayList<>(List.of("status","help"));
-        if(sender.hasPermission(ADMIN))actions.addAll(List.of("clear","cancel","reload"));
+        if(admin(sender))actions.addAll(List.of("clear","cancel","reload"));
         return actions.stream().filter(x->x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
     }
 }
