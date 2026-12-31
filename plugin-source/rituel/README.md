@@ -1,11 +1,18 @@
-# LarryRituel
+# Le Pacte des milliardaires • LarryRituel 2.0
 
-Compiler plugin-source puis plugin-source/rituel avec Gradle et Java 25. Arrêter le réseau. Remplacer LarpersCoin.jar dans SMP/plugins et Lobby/plugins puis mettre LarryRituel.jar dans SMP/plugins uniquement.
+Réseau arrêté, remplacer les JAR aux chemins du ZIP. Conserver les dossiers de données, le centre et les panneaux existants. LarpersCoin 1.0.20 est nécessaire dans le Lobby et le SMP. LarryRituel va uniquement dans le SMP.
 
-Dans le monde de survie, /setspawn east déplace le spawn à tes pieds et oriente /spawn vers l’est. /setspawn seul conserve ton orientation. Utiliser la protection Larry SMP du spawn activée (rayon par défaut de 32 blocs). Viser un panneau vide au spawn en dehors de la salle et taper /admin rituel. Si la visée échoue ou si le rayon interne du spawn est dépassé, faire un clic droit sur le panneau vide dans les 30 secondes. Cette sélection admin fonctionne dans le monde SMP même hors du rayon protégé. /rituel annuler quitte la sélection. Les admins peuvent retirer ce panneau en le cassant accroupis.
+En jeu, utiliser /rituel diagnostic puis /rituel test comme OWNER au sol dans le monde SMP. Le test dure 45 secondes à 20 TPS et ramène au départ sans achat. /rituel centre calibre la pièce depuis le milieu et /admin rituel active un panneau vide à l’extérieur. Une ancienne entrée est enregistrée pour les particules au premier clic.
 
-La salle doit déjà exister. Un admin peut se placer au milieu au sol et taper /rituel centre pour enregistrer la position puis /rituel diagnostic pour compter les places. Le panneau d’entrée reste utilisable. Coordonnées par défaut ci-dessous. Le volume intérieur va de X -45 à -41 et Z -68 à -64 aux hauteurs 71 à 73. Prévoir un sol opaque à 70 et des murs opaques à X -46 et -40 et Z -69 et -63. Garder les trois blocs centraux libres. Aucune construction automatique de salle.
+Le joueur en survie confirme par deux clics droits puis attend près du panneau si la salle est occupée. Après 45 secondes il a deux minutes pour viser un emplacement libre, faire un clic droit et valider son texte. Seule la validation débite le prix. /rituel annuler quitte la file ou la scène. /rituel titre masque ou rétablit le titre dans TAB. Le succès et le numéro sont conservés par Larry SMP dès le premier achat, même après une suppression.
 
-En survie, confirmer en deux clics droits en dix secondes. Une seule place à la fois. Après quatre secondes, viser un bloc de mur libre et faire un clic droit. Le panneau est fourni. Valider un texte non vide débite un milliard de Larry Coins et ramène le joueur au départ. /rituel annuler ou expiration après deux minutes sans validation ne coûte rien.
+## OWNER • group.owner
 
-Pour modifier son texte gratuitement, revenir au panneau en survie et faire un clic droit. Pour retirer son propre panneau sans remboursement, le casser accroupi deux fois en huit secondes.
+- /rituel admin ouvre le menu. Viser le panneau avant de l’ouvrir.
+- /rituel remove deux fois en dix secondes sur le même panneau sauvegarde et retire le panneau sans remboursement, y compris les anciens panneaux de la salle.
+- /rituel restore [numéro] restaure à l’emplacement initial si libre. Sans numéro, utilise la dernière sauvegarde. La sauvegarde reprend les lignes, la couleur, la lueur, la cire et le propriétaire du rituel, sans les métadonnées de plugins tiers.
+- /rituel edit ouvre le recto, sauf entrée ou panneau ciré. /rituel info affiche les informations connues. /rituel liste [page] présente les achats enregistrés depuis la version 2.
+- /rituel prix [montant] change le prix entier entre 1 et 10 000 000 000 hors session et hors file. /rituel stop annule la scène et vide la file.
+- /rituel help rappelle les commandes.
+
+Pour Discord, renseigner discord-webhook uniquement dans SMP/plugins/LarryRituel/config.yml, serveur arrêté. Ne jamais publier ce fichier. Les effets de bougies sont visuels, les objets décoratifs temporaires et les éclairs simulés avec des particules. Le rendu dépend du client et des réglages de particules.

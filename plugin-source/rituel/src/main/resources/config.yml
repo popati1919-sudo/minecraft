@@ -1,0 +1,7 @@
+prix: 1000000000
+# Facultatif. Utiliser uniquement une URL Discord locale au serveur.
+discord-webhook: ""
+centre:
+  x: -43
+  y: 71
+  z: -66

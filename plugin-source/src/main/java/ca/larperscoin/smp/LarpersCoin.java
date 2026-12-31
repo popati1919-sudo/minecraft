@@ -81,13 +81,34 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
     public void registerRitualZone(java.util.function.Predicate<org.bukkit.Location> zone){ritualZone=zone;}
     public boolean ritualReady(Player p){return isEconomyPlayer(p)&&!features.watching(p);}
     public boolean ritualTravel(Player p){return ritualReady(p)&&!travel.blocked(p);}
-    public boolean canBuyRitual(Player p){return ritualReady(p)&&balance(p.getUniqueId())>=1_000_000_000D;}
+    public boolean canBuyRitual(Player p){return canBuyRitual(p,1000000000L);}
+    public boolean canBuyRitual(Player p,long cost){return cost>0&&cost<=10000000000L&&ritualReady(p)&&balance(p.getUniqueId())>=cost;}
+    public boolean ritualAuthenticated(Player p){return authenticatedPlayer(p);}
+    public void returnFromPact(Player p){if(smpSpawn!=null)smpSpawn.command(p);}
+    public int pactNumber(UUID id){return data.getInt("pacts.players."+id,0);}
+    public boolean togglePact(Player p){
+        String path="pacts.hidden."+p.getUniqueId();
+        boolean hidden=data.getBoolean(path);
+        data.set(path,!hidden);
+        if(saveData())return true;
+        data.set(path,hidden);return false;
+    }
     public boolean buyRitual(Player p){
-        if(!canBuyRitual(p))return false;
+        return buyRitual(p,1000000000L,UUID.randomUUID());
+    }
+    public boolean buyRitual(Player p,long cost,UUID receipt){
+        String tx="pacts.receipts."+receipt;
+        if(data.contains(tx)||!canBuyRitual(p,cost))return false;
         UUID id=p.getUniqueId();
+        int old=data.getInt("pacts.count",0);
+        boolean first=pactNumber(id)==0;
+        if(first){data.set("pacts.players."+id,old+1);data.set("pacts.count",old+1);}
+        data.set(tx,id.toString());
         var history=data.getStringList("transactions");
-        appendTransaction("RITUAL_SIGN",id,new UUID(0,0),1_000_000_000D);
-        if(changeBalanceSaved(id,-1_000_000_000D))return true;
+        appendTransaction("RITUAL_SIGN",id,new UUID(0,0),cost);
+        if(changeBalanceSaved(id,-cost))return true;
+        if(first){data.set("pacts.players."+id,null);data.set("pacts.count",old);}
+        data.set(tx,null);
         data.set("transactions",history);
         return false;
     }
@@ -1130,7 +1151,7 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
             int order=p.hasPermission("group.owner")?400:isLpcAdmin(p)?300:
                 (p.hasPermission("group.modo")||p.hasPermission("larpers.staff")||p.hasPermission("larpers.anticheat.mod"))?200:100;
             if(p.getPlayerListOrder()!=order)p.setPlayerListOrder(order);
-            String tag=rankPrefix(p)+ChatColor.WHITE+p.getName();if(!tag.equals(cachedTags.put(id,tag)))p.setPlayerListName(tag);
+            String tag=rankPrefix(p)+(pactNumber(id)>0&&!data.getBoolean("pacts.hidden."+id)?"§6[Milliardaire] ":"")+ChatColor.WHITE+p.getName();if(!tag.equals(cachedTags.put(id,tag)))p.setPlayerListName(tag);
             String serverName=display.getString("server-display.name",getConfig().getString("server-display.name","Larry SMP"));
             String serverIp=display.getString("server-display.ip",getConfig().getString("server-display.ip","Non configurée"));
             if(serverIp.isBlank()||serverIp.equalsIgnoreCase("Non configurée"))serverIp="play.larry-smp.ca";
@@ -1295,3 +1316,4 @@ public final class LarpersCoin extends JavaPlugin implements Listener, org.bukki
         return List.of();
     }
 }
+
