@@ -28,6 +28,7 @@ public final class LarryRituel extends JavaPlugin implements Listener {
     private record Confirm(Location at,long time){}
     private final Map<UUID,Confirm> confirmations=new HashMap<>();
     private final Map<UUID,Confirm> removals=new HashMap<>();
+    private final Map<UUID,Long> selecting=new HashMap<>();
     private Player guest;
     private Location back,anchor;
     private Block draft;
@@ -60,19 +61,46 @@ public final class LarryRituel extends JavaPlugin implements Listener {
     }
     @Override public boolean onCommand(CommandSender sender,Command c,String alias,String[] args){
         if(!(sender instanceof Player p))return true;
+        if(args.length==1&&args[0].equalsIgnoreCase("annuler")&&selecting.remove(p.getUniqueId())!=null){
+            p.sendMessage("§eSélection annulée.");return true;
+        }
         if(args.length==1&&args[0].equalsIgnoreCase("annuler")&&p==guest){
             finish("§eRituel annulé sans frais.",true);return true;
         }
         if(args.length!=1||!args[0].equalsIgnoreCase("installer")||!core.isLpcAdmin(p)){
             p.sendMessage("§6/rituel annuler §7— quitter le rituel avant validation.");return true;
         }
-        Block b=p.getTargetBlockExact(5);
-        if(b==null||!world.equals(b.getWorld().getName())||!core.protectedSpawn(b.getLocation())||room(b.getLocation())
-            ||!(b.getState() instanceof Sign sign)||!tag(b).isEmpty()||sign.isWaxed()){
-            p.sendMessage("§cVise un panneau vide au spawn, hors de la salle.");return true;
+        selecting.remove(p.getUniqueId());
+        if(p==guest){p.sendMessage("§cTermine d’abord le rituel.");return true;}
+        Block b=p.getTargetBlockExact(6);
+        if(b==null||!(b.getState() instanceof Sign)){
+            select(p,"Aucun panneau ciblé.");
+        }else install(p,b,false);
+        return true;
+    }
+    private void select(Player p,String reason){
+        selecting.put(p.getUniqueId(),System.nanoTime());
+        p.sendMessage("§e"+reason+" Fais un clic droit sur le panneau vide dans les 30 s pour l’activer. /rituel annuler pour quitter.");
+    }
+    private static boolean inside(int x,int y,int z){
+        return x>=X-2&&x<=X+2&&z>=Z-2&&z<=Z+2&&y>=Y&&y<=Y+2;
+    }
+    private void install(Player p,Block b,boolean clicked){
+        if(!core.isLpcAdmin(p)||p==guest)return;
+        if(!world.equals(b.getWorld().getName())){p.sendMessage("§cInstalle le panneau dans le monde "+world+".");return;}
+        if(!(b.getState() instanceof Sign sign)){p.sendMessage("§cCe bloc n’est pas un panneau.");return;}
+        String id=tag(b);
+        if(GATE.equals(id)){p.sendMessage("§aCe panneau est déjà actif.");return;}
+        if(!id.isEmpty()){p.sendMessage("§cPanneau personnel ou réservé.");return;}
+        if(inside(b.getX(),b.getY(),b.getZ())){
+            p.sendMessage("§cPanneau dans la salle. Place-le hors de la zone X -45 à -41, Y 71 à 73, Z -68 à -64.");return;
         }
+        if(sign.isWaxed()){p.sendMessage("§cCe panneau est ciré. Utilise un nouveau panneau.");return;}
         for(Side side:Side.values())for(String line:sign.getSide(side).getLines())
-            if(!line.isBlank()){p.sendMessage("§cCe panneau contient déjà du texte.");return true;}
+            if(!line.isBlank()){p.sendMessage("§cEfface le texte "+(side==Side.FRONT?"au recto":"au verso")+" du panneau.");return;}
+        if(!clicked&&!core.protectedSpawn(b.getLocation())){
+            select(p,"Panneau hors du rayon interne de Larry SMP.");return;
+        }
         for(Side side:Side.values()){
             var face=sign.getSide(side);
             face.setLine(0,"§6§lRITUEL");
@@ -83,7 +111,6 @@ public final class LarryRituel extends JavaPlugin implements Listener {
         }
         sign.setWaxed(true);
         p.sendMessage(mark(sign,GATE)?"§aPanneau du rituel activé.":"§cInstallation impossible.");
-        return true;
     }
     private boolean slot(Block b,BlockFace face){
         if(!room(b.getLocation())||b.getY()<Y||b.getY()>Y+2||!b.getType().isAir())return false;
@@ -169,6 +196,7 @@ public final class LarryRituel extends JavaPlugin implements Listener {
         if(e.getPlayer()==guest&&!moving)finish("§eRituel interrompu sans frais.",false);
     }
     @EventHandler public void quit(PlayerQuitEvent e){
+        selecting.remove(e.getPlayer().getUniqueId());
         removals.remove(e.getPlayer().getUniqueId());
         confirmations.remove(e.getPlayer().getUniqueId());
         if(e.getPlayer()==guest)finish("Rituel annulé.",true);
@@ -178,6 +206,15 @@ public final class LarryRituel extends JavaPlugin implements Listener {
         Block b=e.getClickedBlock();
         Player p=e.getPlayer();
         if(b==null)return;
+        if(e.getAction()==Action.RIGHT_CLICK_BLOCK&&e.getHand()==EquipmentSlot.HAND
+                &&selecting.containsKey(p.getUniqueId())&&b.getState() instanceof Sign){
+            long start=selecting.remove(p.getUniqueId());
+            if(System.nanoTime()-start<=30_000_000_000L&&core.isLpcAdmin(p)){
+                e.setCancelled(true);
+                install(p,b,true);
+                return;
+            }
+        }
         String id=tag(b);
         if(id.isEmpty()&&!core.protectedSpawn(b.getLocation())&&p!=guest)return;
         if(!id.isEmpty()||!core.isLpcAdmin(p)||p==guest)e.setCancelled(true);
