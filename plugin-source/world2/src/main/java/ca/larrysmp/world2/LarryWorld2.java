@@ -4,10 +4,9 @@ import net.luckperms.api.LuckPerms;
 import net.luckperms.api.LuckPermsProvider;
 import net.luckperms.api.model.user.User;
 import org.bukkit.Bukkit;
-import org.bukkit.GameMode;
-import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.WorldType;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -23,6 +22,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.io.IOException;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -59,8 +59,12 @@ public final class LarryWorld2 extends JavaPlugin implements Listener {
             }
             WorldCreator creator = new WorldCreator(worldName);
             creator.environment(environment);
-            creator.type(WorldCreator.WorldType.valueOf(
-                getConfig().getString("world-type", "NORMAL").toUpperCase(Locale.ROOT)));
+            try {
+                creator.type(WorldType.valueOf(
+                    getConfig().getString("world-type", "NORMAL").toUpperCase(Locale.ROOT)));
+            } catch (IllegalArgumentException ex) {
+                creator.type(WorldType.NORMAL);
+            }
             world2 = creator.createWorld();
         }
 
@@ -81,10 +85,6 @@ public final class LarryWorld2 extends JavaPlugin implements Listener {
             .anyMatch(group -> group.getName().equalsIgnoreCase(ownerGroup));
     }
 
-    private void sendDenied(CommandSender sender) {
-        sender.sendMessage("§cAcces reserve au groupe OWNER de Larry SMP.");
-    }
-
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!(sender instanceof Player player)) {
@@ -92,16 +92,12 @@ public final class LarryWorld2 extends JavaPlugin implements Listener {
             return true;
         }
         if (!isOwner(player)) {
-            sendDenied(player);
+            player.sendMessage("§cAcces reserve au groupe OWNER de Larry SMP.");
             return true;
         }
 
         if (args.length == 0 || args[0].equalsIgnoreCase("spawn")) {
-            if (!player.getWorld().getName().equalsIgnoreCase(worldName)) {
-                player.teleportAsync(world2.getSpawnLocation());
-            } else {
-                player.teleportAsync(world2.getSpawnLocation());
-            }
+            player.teleportAsync(world2.getSpawnLocation());
             player.sendMessage("§aTeleportation vers §eWorld2§a.");
             return true;
         }
@@ -183,6 +179,17 @@ public final class LarryWorld2 extends JavaPlugin implements Listener {
         }
     }
 
+    private ItemStack[] readItems(YamlConfiguration data, String path, int size) {
+        ItemStack[] result = new ItemStack[size];
+        List<?> values = data.getList(path);
+        if (values == null) return result;
+        for (int i = 0; i < Math.min(size, values.size()); i++) {
+            Object value = values.get(i);
+            if (value instanceof ItemStack item) result[i] = item;
+        }
+        return result;
+    }
+
     private void loadInventory(Player player, String world) {
         if (!player.isOnline()) return;
         File file = playerFile(player.getUniqueId());
@@ -197,10 +204,8 @@ public final class LarryWorld2 extends JavaPlugin implements Listener {
             player.updateInventory();
             return;
         }
-        Object contents = data.get(path + "contents");
-        if (contents instanceof ItemStack[] items) player.getInventory().setStorageContents(items);
-        Object armor = data.get(path + "armor");
-        if (armor instanceof ItemStack[] items) player.getInventory().setArmorContents(items);
+        player.getInventory().setStorageContents(readItems(data, path + "contents", player.getInventory().getStorageContents().length));
+        player.getInventory().setArmorContents(readItems(data, path + "armor", 4));
         player.getInventory().setItemInOffHand(data.getItemStack(path + "offhand"));
         player.setLevel(data.getInt(path + "level"));
         player.setExp((float) data.getDouble(path + "exp"));
